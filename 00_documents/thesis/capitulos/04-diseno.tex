@@ -536,7 +536,7 @@ Previo a calcular la clave privada se empaquetan $F \bmod 2$ y $G \bmod 2$ en by
 Para obtener la clave privada se realiza la siguiente concatenación:
 \[
 \mathrm{priv} = \mathrm{kgseed} \,\|\, (F \bmod 2)
-\,\|\, (G \bmod 2) \,\|\, \mathrm{hpub}.
+\,\|\, (G \bmod 2) \,\|\, \mathrm{hpub}
 \]
 
 \subsection{Implementación de la generación de firmas}
@@ -810,3 +810,344 @@ Si no falla, se completa la representación comprimida de $s_1$
 con ceros hasta ocupar el espacio disponible y se empaqueta en bytes.
 Para obtener la firma final, se concatena la variable \texttt{salt}
 generada previamente con esta representación.
+
+\subsection{Implementación de la verificación de firmas}
+
+Las tareas de la verificación de firmas están repartidas entre
+el procesador y la lógica programable. Por ello, es necesario
+configurar el DMA, establecer una comunicación y coordinar
+la ejecución del acelerador y comprobar su finalización con el procesador.
+La función \texttt{hawk\_verify} coordina las tareas ejecutadas en el procesador 
+y las llamadas al acelerador. La librería \texttt{hawk\_fpga}
+incluye la configuración del DMA y la gestión de transferencias de datos.
+
+El listado~\ref{lst:hawk_verify} muestra un extracto simplificado de la función
+\texttt{hawk\_verify}. Se omiten las declaraciones de variables y se resumen
+mediante comentarios las conversiones, los cálculos polinómicos y el
+empaquetado de datos. Se conservan las principales llamadas y las
+condiciones de rechazo y retorno; el extracto no constituye código compilable.
+
+\lstinputlisting[
+    style=hawkcode,
+    language=C,
+    caption={Extracto simplificado de la función \texttt{hawk\_verify}.},
+    label={lst:hawk_verify},
+    basicstyle=\ttfamily\footnotesize,
+    frame=single,
+    tabsize=4
+]{listados/hawk_verify_extracto.c}
+
+Mientras que para \texttt{hawk\_sign} se realizan diversas transferencias
+entre procesador y la lógica programable bidireccionalmente, en este caso
+solo se realiza una transferencia hacia la lógica programable y el resultado
+de la verificación se monitoriza mediante un registro interno que se lee
+por AXI4-Lite.
+
+La función \texttt{DecodeSignature} obtiene la variable \texttt{salt}
+y el polinomio $s_1$. Sus coeficientes se descomprimen mediante
+la función \texttt{DecompressGR}. Además, comprueba que la longitud
+de la firma sea válida y que los bits de relleno sean cero.
+
+Por otra parte, la función \texttt{DecodePublic} obtiene
+los polinomios $q_{00}$ y $q_{01}$ de la clave pública.
+Descomprime la primera mitad de $q_{00}$ debido a la
+propiedad de autoadjunción. 
+El resto de sus coeficientes se reconstruye aprovechando esta propiedad.
+A continuación, se descomprimen los coeficientes de $q_{01}$ 
+y se comprueba que los bits de relleno sean cero.
+
+En caso de que cualquiera de estas dos funciones devuelva
+un error, se rechaza la firma.
+
+A continuación, se calcula el hash de la clave pública y se concatena
+con el mensaje para aplicar de nuevo \texttt{SHAKE256}. El resultado
+se concatena con \texttt{salt} y se aplica \texttt{SHAKE256} para
+obtener los polinomios binarios $h_0$ y $h_1$.
+
+Después, el procesador reconstruye el polinomio
+$w_1$ a partir de los coeficientes de la firma y el polinomio $h_1$:
+\[
+w_1 = h_1 - 2s_1.
+\]
+
+Después, se envían los polinomios $h_0$, $q_{00}$, $q_{01}$
+y $w_1$ a la lógica programable mediante el DMA para continuar
+con las comprobaciones de la firma.
+
+La figura~\ref{fig:hawk-verify-bloques} muestra la organización interna
+del módulo VHDL \texttt{hawk\_verify}. La ejecución de sus bloques
+se coordina mediante la FSM mostrada en la figura~\ref{fig:fsm-hawk-verify}.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth,keepaspectratio]{hawk-verify-bloques.pdf}
+    \caption{Diagrama de bloques del módulo \texttt{hawk\_verify}.}
+    \label{fig:hawk-verify-bloques}
+\end{figure}
+
+El diagrama de bloques está formado por los siguientes elementos:
+\begin{enumerate}
+    \item Almacenamiento de datos entrantes: El polinomio binario $h_0$ se almacena
+    en un registro interno mientras que $q_{00}$, $q_{01}$ y $w_1$ se guardan
+    en memorias FIFO.
+    \item \texttt{rebuild\_s0}: Reconstruye $w_0$ y se almacena en una memoria FIFO.
+    \item \texttt{polyqnorm}: Dos instancias, una módulo $p_1$ y
+    otra módulo $p_2$, calculan los valores $r_1$ y $r_2$, respectivamente.
+    \item \texttt{sym\_break\_w1}: Este módulo comprueba el signo del primer
+    coeficiente no nulo de $w_1$.
+    \item Comprobaciones y errores: Se comprueban los valores obtenidos
+    y se procesan los errores para determinar si la firma es válida.
+\end{enumerate}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth,height=0.88\textheight,keepaspectratio]{fsm-hawk-verify.pdf}
+    \caption{Máquina de estados del módulo \texttt{hawk\_verify}.}
+    \label{fig:fsm-hawk-verify}
+\end{figure}
+
+Los estados de la FSM pueden agruparse en 5 tipos:
+\begin{enumerate}
+    \item Recepción de datos: Los datos entrantes por AXI4-Stream se almacenan
+    en registros y memorias FIFO.
+    \item Reconstrucción: Se leen los datos necesarios de las FIFO, se realiza el cálculo
+    \texttt{rebuild\_s0} y se entregan los resultados a \texttt{hawk\_verify}.
+    \item Cálculo de normas: Si no hay errores de reconstrucción, se realiza el cálculo
+    de las normas $r_1$ y $r_2$ en paralelo. Para ello, se leen los polinomios de las FIFO,
+    se ejecutan los cálculos y se envía el resultado.
+    \item Entrega del resultado: Se indica que el resultado de las
+    comprobaciones está disponible y se espera a su aceptación.
+    Si la reconstrucción falla, se pasa directamente a esta fase.
+    \item Reinicio interno: Una vez aceptado el resultado, se reinician
+    los bloques internos y se espera a que estén preparados antes
+    de volver al estado inicial.
+\end{enumerate}
+
+A continuación, se detalla la arquitectura interna de los módulos internos
+descritos comenzando por \texttt{rebuild\_s0}.
+
+La figura~\ref{fig:hawk-rebuild-s0} recoge el algoritmo \texttt{RebuildS0}
+de la especificación de HAWK~\cite{hawk-spec-2025}, que sirve como base
+para la implementación del módulo.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth,height=0.82\textheight,keepaspectratio]{hawk-rebuild-s0.pdf}
+    \caption{Algoritmo \texttt{RebuildS0} de la especificación de HAWK~\cite{hawk-spec-2025}.}
+    \label{fig:hawk-rebuild-s0}
+\end{figure}
+
+La figura~\ref{fig:rebuild-s0-bloques} muestra la organización interna
+del módulo \texttt{rebuild\_s0}. Su ejecución se coordina mediante
+la FSM de la figura~\ref{fig:fsm-rebuild-s0}, incluida en el
+anexo~\ref{anexo:fsm-internas}.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth,keepaspectratio]{rebuild-s0-bloques.pdf}
+    \caption{Diagrama de bloques del módulo \texttt{rebuild\_s0}.}
+    \label{fig:rebuild-s0-bloques}
+\end{figure}
+
+El módulo \texttt{rebuild\_s0} escala los coeficientes de los polinomios
+entrantes $q_{00}$, $q_{01}$ y $w_1$. Posteriormente, se realizan las FFT
+de los tres polinomios en paralelo. Las FFT resultantes se almacenan en BRAM
+internas. A continuación, se calculan los productos y divisiones necesarios
+para la reconstrucción.
+
+El polinomio reconstruido se almacena reutilizando la memoria
+de $q_{01}$ y se calcula su IFFT. Los coeficientes resultantes
+se almacenan en una FIFO hasta su procesamiento.
+Finalmente, se utilizan junto con $h_0$ para calcular el polinomio $w_0$.
+La unidad de control coordina las operaciones y los accesos
+a memoria, además de detectar las condiciones de error.
+
+El cálculo de $w_0$ se coordina mediante la FSM descrita en la figura~\ref{fig:fsm-rebuild-s0}.
+Los estados de la FSM se categorizan en 6 tipos:
+\begin{enumerate}
+    \item Escalado y FFT: Se reciben y escalan los coeficientes
+    de entrada. Se calculan las tres FFT en paralelo y se almacenan
+    sus resultados en las memorias BRAM.
+
+    \item Reconstrucción en el dominio de la frecuencia:
+    Se leen los datos de las BRAM y se realizan los productos,
+    las sumas y las divisiones de las partes real e imaginaria.
+    Los resultados se almacenan reutilizando la memoria de $q_{01}$.
+
+    \item Cálculo de la IFFT: Se leen los coeficientes reconstruidos
+    y se entregan a la IFFT. Sus resultados se almacenan en una FIFO.
+
+    \item Obtención de $w_0$: Se leen los datos de la FIFO y,
+    junto con los bits de $h_0$, se realiza el redondeo
+    y se generan los coeficientes de salida.
+
+    \item Estado final: Tras obtener el último coeficiente,
+    se activa la señal \texttt{done} y se vuelve al estado inicial.
+
+    \item Error: Si alguna comprobación falla, se interrumpe
+    el cálculo, se activan las señales \texttt{error} y \texttt{done}
+    y se vuelve al estado inicial.
+\end{enumerate}
+
+La figura~\ref{fig:fft-bloques} muestra la organización interna del
+módulo \texttt{fft}, utilizado en la reconstrucción. Su FSM completa
+se recoge en la figura~\ref{fig:fsm-fft} del anexo~\ref{anexo:fsm-internas}.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth,keepaspectratio]{fft-bloques.pdf}
+    \caption{Diagrama de bloques del módulo \texttt{fft}.}
+    \label{fig:fft-bloques}
+\end{figure}
+
+El módulo \texttt{fft} reproduce el algoritmo de mariposas. Mediante
+un multiplexor, se selecciona el dato entrante o 
+los resultados de las mariposas para escribir en la memoria de doble puerto.
+
+A continuación, se leen los datos de las direcciones de memoria en función
+de la mariposa a calcular, almacenados en los registros $x_1$ y $x_2$.
+Ambos registros disponen de parte real e imaginaria.
+El registro $x_2$ se multiplica por el factor de giro $\delta$,
+precalculado y almacenado en una memoria ROM.
+El resultado de las combinaciones lineales de los productos parciales 
+se almacena en los registros $T_{re}$ y $T_{im}$.
+
+Tras esta transformación, se realizan las combinaciones lineales entre
+$T_{re}$, $T_{im}$ y $x_1$, además de los desplazamientos aritméticos
+para obtener la mariposa. La mariposa final obtenida produce dos resultados que se escriben en la
+memoria inicial para realizar la siguiente mariposa. Una vez calculadas
+todas las mariposas, se escribe por el puerto \texttt{data\_out} coordinado
+con las señales de control \texttt{data\_out\_valid} y \texttt{done}.
+
+La figura~\ref{fig:ifft-bloques} muestra la organización interna del
+módulo \texttt{ifft}. Su FSM completa se recoge en la
+figura~\ref{fig:fsm-ifft} del anexo~\ref{anexo:fsm-internas}.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth,keepaspectratio]{ifft-bloques.pdf}
+    \caption{Diagrama de bloques del módulo \texttt{ifft}.}
+    \label{fig:ifft-bloques}
+\end{figure}
+
+El módulo \texttt{ifft} descrito en la figura~\ref{fig:ifft-bloques} emplea
+una arquitectura similar a la \texttt{fft}. 
+En este caso, las sumas y restas entre $x_1$ y $x_2$ se realizan
+antes de la multiplicación por el factor de giro conjugado,
+aplicando los desplazamientos aritméticos correspondientes.
+
+Las etapas se recorren en orden inverso a la \texttt{fft}. La gestión de memorias
+es similar, utilizando una memoria doble puerto para almacenar los datos entrantes
+y los resultados de las mariposas de las distintas etapas. Los resultados finales se transfieren
+secuencialmente para continuar con la reconstrucción de $w_0$.
+
+La figura~\ref{fig:polyqnorm-bloques} muestra la organización interna
+del módulo \texttt{polyqnorm}, utilizado para calcular la norma módulo
+$p_1$ o $p_2$. Su FSM completa se recoge en las
+figuras~\ref{fig:fsm-polyqnorm-1}, \ref{fig:fsm-polyqnorm-2}
+y~\ref{fig:fsm-polyqnorm-3} del anexo~\ref{anexo:fsm-internas}.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth,keepaspectratio]{polyqnorm-bloques.pdf}
+    \caption{Diagrama de bloques del módulo \texttt{polyqnorm}.}
+    \label{fig:polyqnorm-bloques}
+\end{figure}
+
+El módulo \texttt{polyqnorm} calcula, módulo un primo $p$,
+el valor $r$ utilizado para comprobar la norma cuadrática
+asociada a la clave pública $Q$. La división entre $n$
+se realiza posteriormente en \texttt{hawk\_verify}.
+
+El módulo \texttt{polyqnorm} realiza la transformación
+NTT a los polinomios $q_{00}$, $q_{01}$, $w_0$ y $w_1$.
+Los resultados se almacenan en memorias de doble puerto.
+
+En primer lugar, se realiza el inverso modular de cada
+valor de la NTT de $q_{00}$ basándose en el pequeño
+teorema de Fermat. Mediante este inverso, se calculan
+los valores intermedios $d$ y $e$, que se almacenan
+en las memorias doble puerto para utilizarse cuando
+corresponda.
+
+En segundo lugar, se leen los valores seleccionados
+de las NTT almacenadas en memoria para realizar los
+productos oportunos.
+
+Para finalizar, los términos calculados se suman y acumulan
+módulo $p$ hasta obtener el resultado $r$.
+La señal \texttt{data\_out\_valid} indica que
+el dato es válido mientras que la señal \texttt{done} indica
+que ha finalizado el cálculo de la norma. En caso de que exista
+un error en el algoritmo, se registra en la señal \texttt{error}
+y no se obtiene un resultado válido.
+
+La figura~\ref{fig:ntt-bloques} muestra la organización interna del
+módulo \texttt{ntt}, utilizado en \texttt{polyqnorm}. Su FSM completa
+se recoge en la figura~\ref{fig:fsm-ntt} del anexo~\ref{anexo:fsm-internas}.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth,keepaspectratio]{ntt-bloques.pdf}
+    \caption{Diagrama de bloques del módulo \texttt{ntt}.}
+    \label{fig:ntt-bloques}
+\end{figure}
+
+El módulo \texttt{ntt} emplea una arquitectura similar a la FFT, mediante mariposas.
+Sin embargo, opera con enteros módulo un primo $p$, sin utilizar números complejos.
+Al igual que la FFT, utiliza memorias doble puerto para almacenar datos y sincronizar
+las operaciones.
+
+El factor \texttt{gamma} está precalculado y almacenado en una
+memoria ROM. Los valores precalculados se han obtenido mediante
+scripts. Este factor se multiplica por $u_1$ y el producto
+se reduce módulo $p$, almacenando el resultado en \texttt{su1}.
+Después, se calculan la suma y la diferencia entre $u_0$
+y \texttt{su1}, ambas módulo $p$. Los resultados se escriben
+en la memoria interna. Este proceso se repite a lo largo
+de las distintas etapas.
+
+Tras finalizar todas las etapas, se leen los resultados
+secuencialmente y se presentan en \texttt{data\_out}.
+La señal \texttt{data\_out\_valid} indica que el dato es válido
+y \texttt{done} señala la finalización. La unidad de control
+genera las direcciones de memoria y coordina las operaciones.
+
+Para obtener el residuo en módulo $p$ en la NTT, se utiliza
+el módulo auxiliar \texttt{mod\_reducer} que recibe un entero
+sin signo y devuelve el residuo en módulo $p$, acotado entre
+$0$ y $p-1$.
+
+El proceso se realiza bit a bit, comenzando por el bit más significativo (MSB).
+En cada ciclo, se desplaza el resto parcial un bit a la izquierda
+y se incorpora el siguiente bit de entrada. Si el valor obtenido
+es mayor o igual que $p$, se resta $p$. El proceso finaliza
+tras haber procesado todos los bits.
+
+Mientras la señal \texttt{busy} esté activa, el cálculo sigue
+ejecutándose. El valor final del residuo se obtiene mediante \texttt{residue}
+sincronizado con la señal de control \texttt{done}.
+
+Para terminar la verificación de la firma es necesario realizar diversas comprobaciones:
+\begin{enumerate}
+    \item Los resultados $r_1$ y $r_2$ obtenidos de las instancias
+    \texttt{polyqnorm} deben ser iguales.
+    \item $r_1$ debe ser divisible por $n$. Como $n$ es una potencia
+    de dos, se comprueba que los $\log_2(n)$ bits menos significativos
+    de $r_1$ sean cero. La división se realiza mediante
+    un desplazamiento a la derecha.
+\end{enumerate}
+
+A continuación, se comprueba que la norma no supera la cota máxima:
+\[
+\frac{r_1}{n} \leq 8n\sigma_{\mathrm{verify}}^2.
+\]
+
+Las comprobaciones previamente mencionadas junto a los errores de reconstrucción,
+los errores de \texttt{polyqnorm} y la comprobación de simetría de $w_1$ determinan
+la validez de la firma. En caso de que cualquiera de estas comprobaciones falle,
+la firma se considera inválida.
+
+Este resultado se almacena en un registro interno de la lógica programable. Este
+registro es accesible al procesador mediante AXI4-Lite. Con esta verificación,
+finaliza la implementación funcional del acelerador.
