@@ -2,7 +2,77 @@
 \label{ch:conclusions}
 
 \section{Conclusiones}
-\pendiente{Evaluar cada objetivo a partir de los resultados, sin introducir medidas nuevas.}
+Este proyecto ha implementado satisfactoriamente un acelerador de
+criptografía poscuántica para el esquema de firma HAWK en un
+system-on-chip. La solución se ha desarrollado en diversas fases.
+En primer lugar, se realizó un análisis de las tareas necesarias para
+implementar el acelerador en función de la especificación~\cite{hawk-spec-2025}.
+
+Dado que el sistema permite realizar operaciones tanto en el procesador
+como en la lógica programable, se definieron las tareas que podían
+acelerarse en la PL. Entre ellas se incluyeron las que involucraban
+transformaciones matemáticas complejas, como la \texttt{NTT}. Por su
+parte, las operaciones de \texttt{SHAKE256} se ejecutaron en el procesador.
+
+La validación del sistema comenzó con simulaciones RTL de los módulos
+individuales de la lógica programable antes de sintetizarlos, para
+comprobar su funcionamiento. También se realizaron simulaciones a
+nivel de sistema.
+Las transferencias mediante DMA se comprobaron en placa, ya que
+incluirlas en la simulación requería un entorno de pruebas para AXI.
+
+Las transferencias mediante el bus AXI se verificaron en una fase
+inicial del proyecto. En esta fase se definieron las interfaces y se
+implementó un contador en la lógica programable para comprobar su
+funcionamiento. La interfaz del módulo era relativamente sencilla,
+ya que utilizaba AXI4-Stream y el módulo no tenía que gestionar
+directamente las lecturas y escrituras en memoria.
+
+Tras la colocación y el enrutado del diseño, se generó el bitstream
+con el que se programó la lógica programable. A continuación, se
+realizó la validación funcional en placa. Se probaron las tres
+configuraciones definidas en la especificación~\cite{hawk-spec-2025}
+y se inyectaron errores en cada una para comprobar que el sistema
+los detectaba.
+
+Tras comprobar el funcionamiento del diseño en placa, se realizaron
+mediciones temporales y se compararon con los tiempos publicados para
+la implementación de referencia en software en un Cortex-M4 a 24~MHz.
+Para las tres configuraciones de HAWK, el tiempo de verificación en
+placa fue aproximadamente la mitad del publicado. En la firma, los
+tiempos fueron similares para HAWK-256 y mayores en placa para
+HAWK-512 y HAWK-1024.
+
+También se comprobó que la implementación hardware cumplía las
+restricciones de establecimiento y retención para una frecuencia de
+100~MHz. Se analizó la utilización de recursos y se estimó la potencia
+del diseño tras el enrutado. Las LUT y los DSP fueron los recursos con
+mayor ocupación, con un 73,42\,\% y un 69,09\,\%, respectivamente.
+Estos resultados permiten identificar qué recursos conviene priorizar
+si se quiere reducir la ocupación de la lógica programable.
 
 \section{Líneas futuras}
-\pendiente{Proponer mejoras concretas y justificar su utilidad y dificultad.}
+En primer lugar, se propone reducir el tiempo de ejecución de la firma.
+Para HAWK-512 y HAWK-1024, la mediana del tiempo de firma en placa es
+superior al tiempo publicado para la implementación de referencia en
+software. En ambas configuraciones, la mayor parte del tiempo de firma
+en placa corresponde a las tareas ejecutadas en el procesador.
+
+Para llevar a cabo esta mejora, es necesario medir por separado el
+tiempo de ejecución de las funciones software durante la firma. De
+esta forma, se puede identificar qué funciones consumen más tiempo y
+analizar cómo optimizarlas. Por otra parte, se puede estudiar si conviene
+trasladar alguna de ellas a la lógica programable, teniendo en cuenta
+el esfuerzo de integrarla y los recursos que requeriría.
+
+En segundo lugar, se podría implementar el algoritmo íntegramente en
+software y ejecutarlo en el procesador de la PYNQ-Z2. De esta manera,
+se podrían comparar los tiempos de ejecución de ambas implementaciones
+en la misma placa, con las mismas entradas y el mismo procedimiento
+de medida.
+
+Por último, podría medirse la potencia consumida por la placa
+durante los procesos de firma y verificación. Para ello, sería
+necesario medir la potencia en reposo y durante la ejecución
+repetida de cada operación. De esta manera, se podría estimar
+la energía consumida por cada operación por encima del reposo.
