@@ -195,13 +195,100 @@ static int run_case(uint32_t n)
     return case_failures == 0U ? 0 : -1;
 }
 
+#include "xtime_l.h"
+
+enum { TIMING_RUNS = 5 };
+
+static unsigned long elapsed_us(XTime start, XTime end)
+{
+    uint64_t ticks = end - start;
+    return (unsigned long)((ticks / COUNTS_PER_SECOND) * 1000000ULL +
+           (ticks % COUNTS_PER_SECOND) * 1000000ULL / COUNTS_PER_SECOND);
+}
+
+static void report_timings(uint32_t n, const char *operation,
+                           unsigned long samples[TIMING_RUNS])
+{
+    for (unsigned i = 0; i < TIMING_RUNS; i++) {
+        unsigned long value = samples[i];
+        xil_printf("TIMING,%lu,%s,%u,%lu\r\n", (unsigned long)n,
+                   operation, i + 1U, value);
+        unsigned j = i;
+        while (j > 0 && samples[j - 1] > value) {
+            samples[j] = samples[j - 1];
+            j--;
+        }
+        samples[j] = value;
+    }
+    xil_printf("TIMING,%lu,%s,median,%lu\r\n", (unsigned long)n,
+               operation, samples[TIMING_RUNS / 2]);
+}
+
+/* run_case has selected n, initialized the RNG and exercised the accelerator. */
+static int measure_operations(uint32_t n)
+{
+    uint8_t pub[HAWK_PUB_BYTES], priv[HAWK_PRIV_BYTES], sig[HAWK_SIG_BYTES];
+    static const uint8_t message[] = "Hola HAWK";
+    unsigned long keys[TIMING_RUNS], signs[TIMING_RUNS], checks[TIMING_RUNS];
+    unsigned long sign_ps[TIMING_RUNS], sign_tx[TIMING_RUNS], sign_rx[TIMING_RUNS];
+    unsigned long verify_ps[TIMING_RUNS], verify_tx[TIMING_RUNS], verify_done[TIMING_RUNS];
+    for (unsigned i = 0; i < TIMING_RUNS; i++) {
+        HawkFpgaTiming sign = {0}, verify = {0};
+        XTime start, after_key, before_sign, after_sign, before_verify, after_verify;
+        XTime_GetTime(&start);
+        keygen(pub, priv);
+        XTime_GetTime(&after_key);
+        HawkFpgaSetTiming(&sign);
+        XTime_GetTime(&before_sign);
+        int signed_ok = hawk_sign(sig, priv, message, sizeof message - 1U);
+        XTime_GetTime(&after_sign);
+        HawkFpgaSetTiming(NULL);
+        if (signed_ok != 0) {
+            return -1;
+        }
+        HawkFpgaSetTiming(&verify);
+        XTime_GetTime(&before_verify);
+        int verified = hawk_verify(sig, sizeof sig, pub, sizeof pub,
+                                   message, sizeof message - 1U);
+        XTime_GetTime(&after_verify);
+        HawkFpgaSetTiming(NULL);
+        if (verified != 1) {
+            return -1;
+        }
+        keys[i] = elapsed_us(start, after_key);
+        signs[i] = elapsed_us(before_sign, after_sign);
+        checks[i] = elapsed_us(before_verify, after_verify);
+        sign_tx[i] = elapsed_us(0, sign.tx_ticks);
+        sign_rx[i] = elapsed_us(0, sign.rx_ticks);
+        sign_ps[i] = elapsed_us(0, after_sign - before_sign - sign.tx_ticks - sign.rx_ticks);
+        verify_tx[i] = elapsed_us(0, verify.tx_ticks);
+        verify_done[i] = elapsed_us(0, verify.done_ticks);
+        verify_ps[i] = elapsed_us(0, after_verify - before_verify - verify.tx_ticks - verify.done_ticks);
+    }
+    report_timings(n, "keygen", keys);
+    report_timings(n, "hawk_sign", signs);
+    report_timings(n, "hawk_verify", checks);
+    /* keygen runs entirely on the PS; its total is already its PS time. */
+    report_timings(n, "hawk_sign.ps", sign_ps);
+    report_timings(n, "hawk_sign.dma_tx", sign_tx);
+    report_timings(n, "hawk_sign.dma_rx_pl_wait", sign_rx);
+    report_timings(n, "hawk_verify.ps", verify_ps);
+    report_timings(n, "hawk_verify.dma_tx", verify_tx);
+    report_timings(n, "hawk_verify.pl_done_wait", verify_done);
+    return 0;
+}
+
 int main(void)
 {
     static const uint32_t sizes[] = {256U, 512U, 1024U};
     unsigned failures = 0U;
     init_platform();
+    xil_printf("TIMING_PROFILE,1\r\n");
     for (size_t i = 0U; i < sizeof sizes / sizeof sizes[0]; i++) {
         int result = run_case(sizes[i]);
+        if (result == 0) {
+            result = measure_operations(sizes[i]);
+        }
         xil_printf("HAWK-%lu: %s\r\n", (unsigned long)sizes[i],
                    result == 0 ? "PASS" : "FAIL");
         failures += result != 0;

@@ -2,19 +2,478 @@
 \label{ch:results}
 
 \section{Condiciones de medida}
-\pendiente{Indicar dispositivo, frecuencia, herramientas, conjuntos de prueba y criterio de medida.}
+Las pruebas de simulación y verificación hardware se han realizado en \texttt{pynq\_z2},
+un \texttt{system-on-chip}. Se han probado las tras variantes definidas en la especificación
+de \texttt{hawk}~\cite{hawk-spec-2025}; HAWK-256, HAWK-512 y HAWK-1024. Los reportes de temporización, utilización
+y potencia estimada corresponden a los informes generados por Vivado 2022.1 para una frecuencia
+de 100 MHz, correspondiendo a un ancho de pulso de 10 ns. Dado que el tiempo de ejecución
+de cada fase no es determinista, se realizaron 5 repeticiones y se calculó la mediana para
+medir los resultados de temporización.
 
-\section{Validación funcional}
-\pendiente{Presentar pruebas del sistema y de sus módulos, incluidos casos negativos y límites.}
+\section{Verificación RTL}
+Para verificar los diferentes módulos desarrollados se han configurado entornos
+de simulación a nivel unitario y a nivel de sistema. Los entornos a su vez se diferencian
+en función del módulo instanciado:
+\begin{enumerate}
+    \item Generación de claves: No hay entorno de simulación al desarrollarse íntegramente en procesador.
+    \item Generación de firmas: Presenta tanto simulaciones RTL unitarias como de sistema.
+    \item Verificación de firmas: Presenta tanto simulaciones RTL unitarias como de sistema.
+\end{enumerate}
+
+La finalidad de estas simulaciones es verificar la lógica desarrollada para la implementación
+de los diferentes módulos. Para ello, se definen casos en cada una de las simulaciones. Los casos
+más representativos consisten en variar el número de datos procesados. 
+Aunque el tamaño por defecto sea 512, la especificación~\cite{hawk-spec-2025} también contempla 256 y 1024 coeficientes. 
+En las pruebas que admiten diferentes dimensiones se comprueban estos tamaños, todos ellos potencias de dos.
+
+En los módulos que detectan errores se comprueba que las entradas no válidas activen la señal correspondiente.
+
+Otra funcionalidad es el reset. Debe poderse reiniciar el procesamiento de datos al aplicar un reset
+y no quedarse congelado en un estado del que no pueda transicionar.
+
+Debido a la complejidad de algunos algoritmos como \texttt{rebuild\_s0} o \texttt{polyqnorm},
+no se pueden obtener entradas de una manera sencilla. Para ello, se utilizan scripts de Python
+que generan las entradas y los resultados esperados mediante un modelo de referencia, 
+para compararlos con la salida del hardware. 
+
+Para la generación de firmas se han desarrollado las siguientes simulaciones:
+
+\begin{table}[H]
+    \centering
+    \small
+    \caption{Simulaciones RTL unitarias y de sistema de \texttt{hawk\_sign}.}
+    \label{tab:simulaciones-hawk-sign}
+    \begin{tabularx}{\textwidth}{@{}lp{0.27\textwidth}X@{}}
+        \toprule
+        Nivel & Módulo & Testbench \\
+        \midrule
+        Unitaria & \texttt{poly\_mul\_mod2} & Sí, compartido con \texttt{calculate\_t}. \\
+        Unitaria & \texttt{calculate\_t} & Sí, compartido con \texttt{poly\_mul\_mod2}. \\
+        Unitaria & \texttt{poly\_mul} & Sí, compartido con \texttt{calculate\_w1}. \\
+        Unitaria & \texttt{calculate\_w1} & Sí, compartido con \texttt{poly\_mul}. \\
+        Unitaria & \texttt{calculate\_s1} & Sí, compartido con \texttt{poly\_mul} en la prueba de memoria. \\
+        Unitaria & \texttt{sym\_break\_w1} & No; se comprueba en la simulación de sistema. \\
+        Sistema & \texttt{hawk\_sign} & Sí. \\
+        \bottomrule
+    \end{tabularx}
+\end{table}
+
+La simulación de sistema integra los módulos RTL de \texttt{hawk\_sign}
+con el modelo de la BRAM de la IP y proporciona los datos que intercambia
+con el procesador. Su alcance es la parte hardware de la generación de
+firmas; la ejecución del software y las transferencias DMA en placa
+requieren pruebas adicionales.
+
+Para la verificación de firmas se han desarrollado las siguientes simulaciones:
+
+\begin{table}[H]
+    \centering
+    \small
+    \caption{Simulaciones RTL unitarias y de sistema de \texttt{hawk\_verify}.}
+    \label{tab:simulaciones-hawk-verify}
+    \begin{tabularx}{\textwidth}{@{}lp{0.27\textwidth}X@{}}
+        \toprule
+        Nivel & Módulo & Testbench \\
+        \midrule
+        Unitaria & \texttt{fft} e \texttt{ifft} & Sí, compartido entre ambas transformadas. \\
+        Unitaria & \texttt{signed\_divider} & Sí. \\
+        Unitaria & \texttt{rebuild\_s0} & Sí. \\
+        Unitaria & \texttt{ntt} & Sí. \\
+        Unitaria & \texttt{mod\_reducer} & Sí. \\
+        Unitaria & \texttt{polyqnorm} & Sí. \\
+        Unitaria & \texttt{sym\_break\_w1} & No; se comprueba en la simulación de sistema. \\
+        Sistema & \texttt{hawk\_verify} & Sí. \\
+        \bottomrule
+    \end{tabularx}
+\end{table}
+
+La simulación de sistema integra los módulos RTL de \texttt{hawk\_verify}
+con los modelos de las IP de memoria y FIFO. Las entradas son los
+polinomios $q_{00}$, $q_{01}$ y $w_1$, junto con $h_0$; por tanto,
+esta prueba no incluye la decodificación ni el cálculo de los hashes
+realizados en el procesador. Los casos utilizados comprueban el
+comportamiento aritmético y de control del bloque, sin constituir una
+prueba completa de firmas HAWK ni de las transferencias DMA en placa.
+
+
+\subsection{Resultados de las simulaciones}
+
+Las tablas~\ref{tab:resultados-rtl-sign} y~\ref{tab:resultados-rtl-verify}
+resumen las pruebas realizadas y sus resultados. Cada fila corresponde a
+un entorno de simulación, que puede comprobar varios módulos conjuntamente.
+Los módulos sin testbench específico se comprueban dentro de las pruebas
+de integración o de sistema. Una prueba superada indica
+que las salidas cumplen las comparaciones y comprobaciones de control
+definidas en su testbench. En los casos con entradas no válidas, el resultado
+esperado es la detección del error o el rechazo de la operación.
+
+\begin{table}[H]
+    \centering
+    \small
+    \caption{Resultados de las simulaciones RTL de generación de firmas.}
+    \label{tab:resultados-rtl-sign}
+    \begin{tabularx}{\textwidth}{@{}p{0.30\textwidth}Xl@{}}
+        \toprule
+        Entorno de simulación & Pruebas realizadas & Resultado \\
+        \midrule
+        Compartido: \texttt{poly\_mul\_mod2} y \texttt{calculate\_t} &
+        Comparación del producto binario y de $t_0$ y $t_1$ con Python.
+        Cambios de tamaño, reset, reinicio y pulso de finalización. & Superada \\
+        Compartido: \texttt{poly\_mul} y \texttt{calculate\_w1} &
+        Comparación de los coeficientes y de la salida de la composición con
+        Python para los tres tamaños y anchos de 16 y 32 bits. Incluye
+        valores extremos, reducción negacíclica, reinicio y conteo de
+        resultados. & Superada \\
+        Memoria: \texttt{poly\_mul} y \texttt{calculate\_s1} &
+        Comparación del producto y de $s_1$ con ambas
+        ramas de signo, lectura de BRAM, reset y estabilidad durante pausas
+        del receptor. & Superada \\
+        Sistema: \texttt{hawk\_sign} & Operaciones consecutivas de tamaños 256,
+        512, 1024 y 256 sin reset intermedio. Comparación de $t_0$, $t_1$
+        y $s_1$, decisión de \texttt{sym\_break\_w1}, pausas del receptor
+        y señalización del último dato. & Superada \\
+        \bottomrule
+    \end{tabularx}
+\end{table}
+
+\begin{table}[H]
+    \centering
+    \small
+    \caption{Resultados de las simulaciones RTL de verificación de firmas.}
+    \label{tab:resultados-rtl-verify}
+    \begin{tabularx}{\textwidth}{@{}p{0.30\textwidth}Xl@{}}
+        \toprule
+        Entorno de simulación & Pruebas realizadas & Resultado \\
+        \midrule
+        Compartido: \texttt{fft} e \texttt{ifft} & Transformada directa seguida de la
+        inversa para 512 coeficientes: impulso y vector de signos alternos,
+        con la escala y la tolerancia numérica del testbench. & Superada \\
+        \texttt{signed\_divider} & Comparación del cociente con una
+        referencia, combinaciones de signos, valores límite, divisor cero
+        y reset durante el cálculo. & Superada \\
+        \texttt{rebuild\_s0} & Comparación con un modelo entero, entradas
+        densas, errores de reconstrucción, recuperación, pausas de carga
+        y cambios de tamaño. & Superada \\
+        \texttt{ntt} & Comparación con la evaluación directa del polinomio
+        para ambos primos: ceros, impulsos, valores límite y datos
+        pseudoaleatorios. Incluye pausas y reset. & Superada \\
+        \texttt{mod\_reducer} & Comparación con el módulo calculado en
+        Python para operandos de 64 bits y ambos primos; valores límite,
+        reset y señalización de finalización. & Superada \\
+        \texttt{polyqnorm} & Comparación con una referencia independiente
+        para ambos primos, vectores densos, denominador nulo, entradas
+        fuera de rango y recuperación. & Superada \\
+        Sistema: \texttt{hawk\_verify} & Trece casos consecutivos para $n=512$:
+        aceptación y rechazo por simetría, reconstrucción, discrepancia
+        de residuos, divisibilidad y umbral de norma. Incluye reset y
+        estabilidad de la salida ante pausas. & Superada \\
+        \bottomrule
+    \end{tabularx}
+\end{table}
+
+\subsection{Multiplicación polinómica}
+\label{sec:validacion-poly-mul}
+
+El módulo \texttt{poly\_mul} se verifica mediante un testbench que
+proporciona dos polinomios de entrada y compara cada coeficiente de salida
+con un resultado de referencia. Este resultado se calcula en Python mediante
+una convolución negacíclica, teniendo en cuenta la reducción módulo
+$X^n+1$ y el ajuste al ancho de salida utilizado en VHDL.
+Para representar el acceso a los operandos, se utilizan modelos de memoria
+con una latencia de lectura de dos ciclos.
+
+Las pruebas utilizan coeficientes con signo de 16 y 32 bits y polinomios
+de $n=256$, $512$ y $1024$ coeficientes.
+La tabla~\ref{tab:pruebas-poly-mul} resume los casos comprobados por el
+testbench. Además del valor de los coeficientes, se comprueba que se generen
+exactamente $n$ pulsos de la señal \texttt{done}, uno por cada coeficiente
+calculado.
+
+\begin{table}[H]
+    \centering
+    \caption{Casos de prueba del módulo \texttt{poly\_mul}.}
+    \label{tab:pruebas-poly-mul}
+    \begin{tabularx}{\textwidth}{@{}lX@{}}
+        \toprule
+        Caso & Comprobación \\
+        \midrule
+        Entradas pseudoaleatorias & Comparación de todos los coeficientes
+        para los tres tamaños, con valores de entrada entre $-20$ y $20$. \\
+        Reducción negacíclica & Producto $X^{n-1}\cdot X=-1$
+        para $n=256$, que comprueba el cambio de signo al superar el grado. \\
+        Valores extremos & Producto de operandos con el mínimo valor
+        representable y comprobación del ajuste al ancho de salida. \\
+        Reinicio & Activación del reset y de una nueva orden de inicio
+        durante una operación en curso. \\
+        Cambio de tamaño & Ejecución de operaciones consecutivas con
+        distintos valores de $n$. \\
+        \bottomrule
+    \end{tabularx}
+\end{table}
+
+La simulación se ha completado correctamente para los tamaños y anchos
+indicados. Todos los coeficientes coinciden con la referencia calculada en
+Python y se han superado las comprobaciones de reset, reinicio y
+señalización de los resultados.
+
+\section{Verificación hardware}
+
+Tras las simulaciones unitarias y de sistema, se comprueba en placa el funcionamiento conjunto del procesador 
+y la lógica programable. Para ello, el procesador ejecuta una aplicación de prueba en C, desarrollada en Vitis, 
+que verifica una firma válida, introduce distintos errores y compara el resultado de cada caso con el esperado.
+
+En el listado~\ref{lst:prueba-firma-valida}, la aplicación selecciona los
+parámetros de HAWK y genera el par de claves con \texttt{keygen}. Con la clave
+privada, \texttt{hawk\_sign} firma el mensaje «Hola HAWK». A continuación,
+\texttt{hawk\_verify} verifica la firma con la clave pública y el mismo mensaje.
+La prueba se supera si la verificación devuelve \texttt{1}.
+
+\lstinputlisting[
+    style=hawkcode,
+    language=C,
+    firstline=126,
+    lastline=162,
+    caption={Generación del par de claves, firma y verificación de un mensaje en \texttt{helloworld.c}.},
+    label={lst:prueba-firma-valida}
+]{../../05_software/src/helloworld.c}
+
+Se comprueban la firma y la verificación para los tres tamaños definidos en la
+especificación~\cite{hawk-spec-2025} (\(n = 256, 512, 1024\)). Además, para cada tamaño se inyectan
+errores y se comprueba en placa su detección tanto en el procesador como en la
+lógica programable. Por ejemplo, el procesador detecta una firma truncada y el
+acelerador señala un error cuando la norma supera el límite permitido.
+Tras haber inyectado los errores, se vuelve a enviar la firma original para
+verificar que el sistema sigue siendo capaz de aceptar una firma válida.
+
+\begin{table}[H]
+    \centering
+    \caption{Resultados de la verificación en placa.}
+    \label{tab:pruebas-placa}
+    \small
+    \setlength{\tabcolsep}{3pt}
+    \begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}X c *{3}{>{\centering\arraybackslash}p{6.2em}} c@{}}
+        \toprule
+         & & \multicolumn{3}{c}{Obtenido por tamaño} & \\
+        \cmidrule(lr){3-5}
+        Prueba & Esperado & HAWK-256 & HAWK-512 & HAWK-1024 & PASS/FAIL \\
+        \midrule
+        Firma original & 1 & 1 & 1 & 1 & PASS \\
+        Mensaje modificado & 0 & 0 & 0 & 0 & PASS \\
+        Sal de la firma modificada & 0 & 0 & 0 & 0 & PASS \\
+        Firma mal codificada & 0 & 0 & 0 & 0 & PASS \\
+        Firma truncada & 0 & 0 & 0 & 0 & PASS \\
+        Clave pública mal codificada & 0 & 0 & 0 & 0 & PASS \\
+        Clave pública truncada & 0 & 0 & 0 & 0 & PASS \\
+        \midrule
+        Acelerador con impulso válido & 1 & 1 & 1 & 1 & PASS \\
+        Acelerador con signo de \(w_1\) incorrecto & 0 & 0 & 0 & 0 & PASS \\
+        Acelerador con \(q_{00}\) inválido & 0 & 0 & 0 & 0 & PASS \\
+        Acelerador con norma excesiva & 0 & 0 & 0 & 0 & PASS \\
+        Acelerador con impulso válido tras los rechazos & 1 & 1 & 1 & 1 & PASS \\
+        \midrule
+        Firma original tras los rechazos & 1 & 1 & 1 & 1 & PASS \\
+        \bottomrule
+    \end{tabularx}
+\end{table}
+
+La tabla~\ref{tab:pruebas-placa} recoge las 39 comprobaciones superadas en placa.
+El valor \(1\) indica aceptación y el \(0\), rechazo.
 
 \section{Utilización de recursos}
-\pendiente{Registrar LUT, registros, BRAM y DSP a partir de informes identificables.}
+La tabla~\ref{tab:utilizacion-recursos} recoge la ocupación del acelerador en la \texttt{pynq\_z2}.
+Los datos proceden del informe de utilización generado con Vivado 2022.1
+al finalizar la colocación y enrutamiento. Las tres variantes de HAWK
+comparten la misma implementación, dado que las memorias aceptan hasta 1024 entradas.
 
-\section{Análisis temporal}
-\pendiente{Distinguir frecuencia objetivo, resultados de temporización, ciclos y latencia medida.}
+\begin{table}[htbp]
+    \centering
+    \caption{Utilización de recursos del diseño tras la colocación.}
+    \label{tab:utilizacion-recursos}
+    \begin{tabular}{@{}lrrr@{}}
+        \toprule
+        Recurso & Utilizados & Disponibles & Ocupación \\
+        \midrule
+        LUT & 39\,057 & 53\,200 & 73,42\,\% \\
+        Registros & 31\,499 & 106\,400 & 29,60\,\% \\
+        BRAM (bloques equivalentes de 36~Kb) & 57 & 140 & 40,71\,\% \\
+        DSP48E1 & 152 & 220 & 69,09\,\% \\
+        \bottomrule
+    \end{tabular}
+\end{table}
 
-\section{Rendimiento y comparación}
-\pendiente{Comparar con software u otras implementaciones indicando transferencias y condiciones.}
+De los cuatro recursos recogidos en la tabla, las LUT presentan la mayor
+ocupación (73,42\,\%), seguidas de los DSP (69,09\,\%).
+En la memoria de bloque se emplean 56 primitivas RAMB36E1 y dos RAMB18E1,
+equivalentes en conjunto a 57 bloques de 36~Kb. Los bloques de memoria
+se han empleado fundamentalmente para sincronización, así como
+la escritura y lectura de mariposas de las FFT generadas.
 
-\section{Consumo y limitaciones}
-\pendiente{Incluir consumo solo si existe una estimación o medida documentada; discutir sus límites.}
+\section{Análisis temporal estático (STA)}
+El informe de temporización de Vivado 2022.1 tras el enrutado del acelerador 
+confirma que se cumplen las restricciones para
+el reloj, con un periodo de 10~ns y una frecuencia
+objetivo de 100~MHz. La tabla~\ref{tab:temporizacion-enrutado} recoge
+el menor margen obtenido en cada comprobación. Vivado tampoco detecta
+puntos finales internos sin restricción de retardo máximo.
+
+\begin{table}[H]
+    \centering
+    \caption{Márgenes de temporización del diseño tras el enrutado.}
+    \label{tab:temporizacion-enrutado}
+    \begin{tabular}{@{}lrr@{}}
+        \toprule
+        Comprobación & Peor margen (ns) & Puntos con violación \\
+        \midrule
+        Establecimiento (\textit{setup}, WNS) & 0,264 & 0 \\
+        Retención (\textit{hold}, WHS) & 0,014 & 0 \\
+        Ancho de pulso (WPWS) & 5 & 0 \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+\section{Rendimiento temporal frente a implementación software}
+El procesador mide con su temporizador la duración de las llamadas a
+\texttt{keygen}, \texttt{hawk\_sign} y \texttt{hawk\_verify}. Para cada
+variante se realizan cinco repeticiones después de las pruebas funcionales,
+con el generador aleatorio ya inicializado. Cada repetición genera un par de
+claves, firma el mensaje «Hola HAWK» y verifica la firma obtenida. La medida
+incluye las transferencias al acelerador y los mensajes de diagnóstico que
+se producen dentro de cada llamada. La espera inicial de la semilla por UART
+y el envío de los resultados quedan fuera del intervalo medido.
+
+\begin{table}[H]
+    \centering
+    \caption{Mediana del tiempo de ejecución en placa de cinco repeticiones, en microsegundos.}
+    \label{tab:tiempos-placa}
+    \begin{tabular}{@{}lrrr@{}}
+        \toprule
+        Operación & HAWK-256 & HAWK-512 & HAWK-1024 \\
+        \midrule
+        Generación de claves & 253\,764 & 534\,962 & 1\,907\,093 \\
+        Firma                &  65\,384 & 219\,392 &   792\,290 \\
+        Verificación         &  14\,494 &  28\,914 &    58\,902 \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+Como muestra la tabla~\ref{tab:tiempos-placa}, la verificación es la operación
+más rápida en las tres variantes. Su mediana se duplica aproximadamente
+cada vez que se duplica \(n\). La generación de claves presenta la mayor
+variación entre repeticiones. En HAWK-1024, por ejemplo, su duración oscila
+entre 1\,840\,562 y 2\,680\,471 microsegundos, mientras que las cinco
+verificaciones se sitúan entre 58\,855 y 58\,963 microsegundos.
+
+La tabla~\ref{tab:desglose-operaciones} muestra cómo se distribuye el tiempo de
+cada operación. La generación de claves se ejecuta íntegramente en el procesador.
+El envío DMA comprende los intervalos en que el procesador inicia los envíos y
+espera su finalización. En la firma, la recepción incluye la espera hasta que el acelerador
+produce los resultados y el DMA completa su transferencia. El tiempo restante
+se atribuye al procesador e incluye la preparación de los datos y, en la firma,
+el cálculo de referencia de \(t\) y los mensajes de diagnóstico por UART.
+En la verificación se mide también el intervalo desde el final del envío DMA
+hasta que el procesador observa la señal de fin del acelerador.
+
+Las transferencias DMA no añaden demasiado retardo en ciclos de reloj.
+
+\begin{table}[H]
+    \centering
+    \caption{Mediana del tiempo por operación y fase en placa, en microsegundos.}
+    \label{tab:desglose-operaciones}
+    \begin{tabular}{@{}lrrr@{}}
+        \toprule
+        Fase & HAWK-256 & HAWK-512 & HAWK-1024 \\
+        \midrule
+        \multicolumn{4}{@{}l}{\textit{Generación de claves}} \\
+        Procesador & 253\,764 & 534\,962 & 1\,907\,093 \\
+        \textbf{Total} & \textbf{253\,764} & \textbf{534\,962} & \textbf{1\,907\,093} \\
+        \midrule
+        \multicolumn{4}{@{}l}{\textit{Firma}} \\
+        Procesador & 64\,037 & 214\,082 & 771\,191 \\
+        Envío DMA & 14 & 25 & 46 \\
+        Lógica programable & 1\,332 & 5\,284 & 21\,052 \\
+        \textbf{Total} & \textbf{65\,384} & \textbf{219\,392} & \textbf{792\,290} \\
+        \midrule
+        \multicolumn{4}{@{}l}{\textit{Verificación}} \\
+        Procesador & 1\,855 & 3\,417 & 7\,464 \\
+        Envío DMA & 10 & 17 & 33 \\
+        Lógica programable & 12\,628 & 25\,479 & 51\,404 \\
+        \textbf{Total} & \textbf{14\,494} & \textbf{28\,914} & \textbf{58\,902} \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+En la verificación, la espera de la señal de fin representa entre el 87 y el
+88\,\% del tiempo total al comparar las medianas de cada variante. Este
+intervalo se observa desde el procesador e incluye el sondeo del registro de estado.
+
+La tabla~\ref{tab:tiempos-software} recoge los tiempos de la implementación
+software de referencia en un ARM Cortex-M4 a 24~MHz. Los autores publican el
+número medio de ciclos por operación en la tabla~6 de la especificación de
+HAWK~\cite{hawk-spec-2025}. Para expresarlos en microsegundos, se dividen los
+ciclos entre la frecuencia del procesador y se redondea el resultado al entero más próximo.
+
+\begin{table}[H]
+    \centering
+    \caption{Tiempo medio de ejecución en el Cortex-M4 a 24~MHz, en microsegundos.}
+    \label{tab:tiempos-software}
+    \begin{tabular}{@{}lrrr@{}}
+        \toprule
+        Operación & HAWK-256 & HAWK-512 & HAWK-1024 \\
+        \midrule
+        Generación de claves & 779\,905 & 2\,179\,870 & 9\,402\,437 \\
+        Firma                &  66\,082 &    116\,729 &    257\,486 \\
+        Verificación         &  29\,288 &     59\,106 &    125\,291 \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+En las tres variantes, la mediana de verificación en placa es aproximadamente
+la mitad del tiempo medio publicado para el Cortex-M4. En la firma, los
+tiempos son similares para HAWK-256 y mayores en placa para HAWK-512 y
+HAWK-1024. Aunque cada intento completo de firma requiere cuatro transferencias
+DMA, el procesador concentra la mayor parte del tiempo en las tres variantes.
+La diferencia temporal se debe a la implementación de las funciones software empleadas
+en placa. Para reducir los tiempos del procesador, se puede optar por una implementación
+ya realizada en software. Sin embargo, conllevaría dependencia de software de terceros.
+
+Al dividir la mediana atribuida al procesador entre la mediana total de firma,
+se obtienen el 97,9\,\% para HAWK-256, el 97,6\,\% para HAWK-512 y el
+97,3\,\% para HAWK-1024.
+
+En cuanto a la generación de claves, se realiza íntegramente en procesador.
+El tiempo en procesador es menor que para la firma ya que para resolver la ecuación
+\texttt{NTRU} se empleó un algoritmo de terceros, dada su complejidad.
+
+\section{Consumo de potencia}
+Vivado 2022.1 estima la potencia del acelerador
+tras el enrutado en el dispositivo \texttt{xc7z020clg400-1}. El informe utiliza un periodo de reloj
+de 10~ns en la lógica programable y una temperatura ambiente de \(25\,^{\circ}\mathrm{C}\).
+
+\begin{table}[htbp]
+    \centering
+    \caption{Potencia estimada por Vivado tras el enrutado.}
+    \label{tab:potencia-enrutado}
+    \begin{tabular}{@{}lr@{}}
+        \toprule
+        Magnitud & Potencia (W) \\
+        \midrule
+        Total del dispositivo & 1,814 \\
+        Dinámica del dispositivo & 1,663 \\
+        Estática del dispositivo & 0,150 \\
+        \midrule
+        Dinámica del sistema de procesamiento (PS7) & 1,256 \\
+        Dinámica de la instancia del acelerador & 0,392 \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+El sistema de procesamiento aporta aproximadamente el 76\,\% de la potencia
+dinámica. La estimación del acelerador procede del desglose por jerarquía.
+Vivado asigna al informe una confianza media. La actividad indicada por el
+usuario cubre menos del 25\,\% de los nodos internos y el análisis se ha
+realizado sin un fichero de actividad de simulación. Estas cifras estiman la
+potencia del dispositivo bajo las condiciones del informe. La potencia de la
+placa y la energía por operación requerirían mediciones específicas que
+no están incluidas en el alcance de este proyecto.
+
+
