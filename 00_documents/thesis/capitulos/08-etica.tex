@@ -1,11 +1,111 @@
 \chapter{Aspectos éticos, legales y sostenibilidad}
 \label{ch:ethics}
 
+En este capítulo se recogen los aspectos éticos y legales que se han
+tenido en cuenta durante el desarrollo del acelerador. También se
+analiza su relación con los objetivos de desarrollo sostenible y el
+alcance de la estimación de potencia realizada en el proyecto.
+
 \section{Aspectos éticos}
-\pendiente{Analizar las implicaciones del trabajo y la comunicación responsable de sus limitaciones.}
+
+Al tratarse de una implementación de un esquema de firma, es
+importante indicar qué se ha comprobado durante las pruebas y qué
+aspectos habría que evaluar antes de utilizar el diseño en otro
+sistema. Se consideran los siguientes aspectos.
+
+\begin{itemize}
+    \item \textbf{Responsabilidad.} Las pruebas en placa comprueban
+    la aceptación de firmas válidas y el rechazo de las entradas
+    erróneas recogidas en la tabla~\ref{tab:pruebas-placa}. Una
+    evaluación de seguridad para un uso en producción requeriría
+    pruebas adicionales, entre ellas la evaluación frente a canales
+    laterales.
+
+    \item \textbf{Protección de las claves.} Durante las pruebas se
+    introduce la semilla del generador por UART. Para un uso fuera
+    del laboratorio, sería necesario revisar cómo se obtiene esa
+    semilla y cómo se protegen las claves privadas durante su
+    generación, almacenamiento y uso.
+
+    \item \textbf{Trazabilidad.} En la memoria se describen las
+    funciones que se ejecutan en el procesador y las que se realizan
+    en la lógica programable. También se documentan las condiciones
+    de las pruebas para que se puedan reproducir y comparar los
+    resultados obtenidos.
+\end{itemize}
 
 \section{Aspectos legales}
-\pendiente{Revisar licencias del código, propiedad intelectual y condiciones de reutilización de figuras y datos.}
+
+Para desarrollar el proyecto se han utilizado herramientas y
+componentes de terceros. Las condiciones de reutilización dependen
+de la licencia de cada componente y del material que se quiera
+distribuir.
+
+\begin{itemize}
+    \item \textbf{Herramientas y núcleos IP.} Se han utilizado Vivado
+    y Vitis, así como el núcleo AXI DMA suministrado con Vivado. AMD
+    publica las condiciones de licencia aplicables a sus herramientas
+    y núcleos IP~\cite{amd-licencias,amd-axi-dma}. Antes de distribuir
+    una versión del diseño se deben comprobar las condiciones
+    aplicables a los ficheros que se quieran incluir.
+
+    \item \textbf{Código de terceros.} Para resolver la ecuación
+    NTRU en la generación de claves se ha incorporado código de
+    NTRUGen~\cite{ntrugen}. La copia incluida en el repositorio está
+    bajo licencia MIT, que exige conservar el aviso de derechos de
+    autor y el texto de la licencia al redistribuir el código o una
+    parte sustancial del mismo. La aplicación de prueba también
+    conserva un aviso de Xilinx, cuyas condiciones de uso están
+    vinculadas a dispositivos de ese fabricante.
+
+    \item \textbf{Figuras y datos.} Los diagramas del acelerador
+    documentan la arquitectura implementada y las tablas de
+    resultados recogen datos obtenidos durante las pruebas. Los
+    tiempos software publicados que se utilizan como referencia
+    se atribuyen a la especificación de HAWK~\cite{hawk-spec-2025}.
+\end{itemize}
 
 \section{Sostenibilidad y objetivos de desarrollo sostenible}
-\pendiente{Relacionar el trabajo con impactos justificables; evitar atribuir beneficios sin evidencia.}
+
+En la tabla~\ref{tab:potencia-enrutado} se recoge la estimación de
+potencia obtenida con Vivado tras el enrutado. Esta estimación permite
+caracterizar el diseño en las condiciones del informe. Para determinar
+el consumo de la placa y comparar la energía por operación sería
+necesario realizar las mediciones planteadas en el
+capítulo~\ref{ch:conclusions}.
+
+En relación con la Agenda 2030 de Naciones Unidas~\cite{onu-ods}, se
+han seleccionado los objetivos que se muestran en la
+figura~\ref{fig:ods-seleccionados}.
+
+\begin{itemize}
+    \item \textbf{ODS 4. Educación de calidad.} El desarrollo del
+    acelerador permite aplicar conocimientos de diseño digital,
+    programación y criptografía. La documentación de la
+    arquitectura y de las pruebas puede servir como material de
+    consulta para trabajos posteriores.
+
+    \item \textbf{ODS 7. Energía asequible y no contaminante.} El
+    análisis de potencia introduce el consumo como criterio de
+    evaluación del acelerador. Una comparación de la energía por
+    operación en la misma placa permitiría determinar si la
+    aceleración aporta una mejora energética.
+
+    \item \textbf{ODS 9. Industria, innovación e infraestructura.}
+    El diseño permite estudiar en una plataforma reconfigurable
+    cómo integrar operaciones de firma poscuántica en una
+    arquitectura con procesador y lógica programable. Los resultados
+    sirven de referencia para evaluar el reparto de operaciones
+    entre ambos.
+\end{itemize}
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.18\linewidth]{ods-04.png}\quad
+    \includegraphics[width=0.18\linewidth]{ods-07.png}\quad
+    \includegraphics[width=0.18\linewidth]{ods-09.png}
+    \caption[Objetivos de desarrollo sostenible seleccionados]{Objetivos
+    de desarrollo sostenible seleccionados. Iconos de Naciones
+    Unidas~\cite{onu-iconos-ods}.}
+    \label{fig:ods-seleccionados}
+\end{figure}
