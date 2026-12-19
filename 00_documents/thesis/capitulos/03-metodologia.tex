@@ -32,15 +32,16 @@ componentes y realizar las medidas de rendimiento.
 
 \subsection{Lenguaje HDL: VHDL}
 
-Los lenguajes de descripción hardware se utilizan para describir
-circuitos digitales y permiten simular su comportamiento antes de
-realizar la síntesis. En este proyecto se empleó VHDL para describir
-el diseño a nivel de transferencia de registros (RTL). Cada módulo
-define sus entradas y salidas y, mediante su arquitectura, describe
-las operaciones y el control necesarios para procesar los datos.
-Los módulos se instancian en bloques de nivel superior, lo que
-permite comprobarlos por separado y después como parte del
-acelerador.
+Para describir los circuitos digitales del acelerador se empleó
+VHDL. Mediante este lenguaje se definió el comportamiento del
+diseño a nivel de transferencia de registros (RTL) y se comprobó
+por simulación antes de realizar la síntesis. El diseño se dividió
+en módulos con entradas y salidas. Cada módulo describe las
+operaciones que realiza y las señales que controlan su ejecución.
+Al instanciar los módulos en un nivel superior se conectan sus
+puertos y se incorpora su lógica al diseño. Esta organización
+permite comprobar cada módulo por separado y después como parte
+del acelerador.
 
 \subsection{Entorno de diseño: Vivado}
 
@@ -58,26 +59,33 @@ etapas~\cite{amd-vivado-ug892}.
 \end{figure}
 
 \begin{enumerate}
-    \item \textbf{Diseño RTL e integración.} Se describieron los
-    módulos del acelerador en VHDL y se comprobaron con el simulador
-    XSim. Mediante el diagrama de bloques de Vivado se conectaron
-    el sistema de procesamiento, el núcleo AXI DMA y la IP del
-    acelerador.
+    \item \textbf{Diseño RTL e integración.} En Vivado se combinaron
+    dos formas de describir el diseño. Por una parte, se
+    desarrollaron los módulos del acelerador en VHDL y se
+    comprobaron con el simulador XSim. Por otra parte, se utilizó
+    el diagrama de bloques para conectar la IP del acelerador con
+    el sistema de procesamiento y el núcleo AXI DMA.
 
     \item \textbf{Síntesis.} La descripción RTL se convirtió en una
-    red lógica formada por recursos del dispositivo. En esta fase
-    se aplicaron las restricciones de reloj y se obtuvo una primera
-    estimación de la utilización de recursos.
+    red lógica formada por recursos del dispositivo. Vivado
+    distingue entre restricciones físicas, como la asignación de
+    pines, y restricciones temporales, como el periodo del reloj.
+    Durante la síntesis se obtiene una primera estimación de la
+    utilización de recursos y se puede realizar un análisis
+    temporal preliminar.
 
-    \item \textbf{Implementación.} Se asignó una ubicación a los
-    recursos de la lógica programable y se enrutaron sus conexiones.
-    Una vez realizado el enrutado, se comprobó el cumplimiento de
-    las restricciones temporales y se obtuvieron los informes de
-    utilización y potencia estimada.
+    \item \textbf{Implementación.} Primero se optimizó la red
+    lógica obtenida en la síntesis. Después se realizó la
+    colocación, que asigna una ubicación a los recursos en la
+    lógica programable, y el enrutado, que establece las conexiones
+    entre ellos. Una vez enrutado el diseño, se comprobó el
+    cumplimiento de las restricciones temporales y se obtuvieron
+    los informes de utilización y potencia estimada.
 
     \item \textbf{Generación del \textit{bitstream}.} Se generó el
-    fichero de configuración que permite programar la lógica
-    de la placa con el diseño implementado.
+    fichero de configuración a partir del diseño implementado.
+    Con este fichero se programó la lógica de la placa para
+    realizar las pruebas.
 \end{enumerate}
 
 \subsection{Entorno de desarrollo software: Vitis}
