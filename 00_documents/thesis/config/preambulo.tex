@@ -2,12 +2,13 @@
 \usepackage[T1]{fontenc}
 \usepackage[spanish,es-tabla]{babel}
 \usepackage{lmodern}
-\usepackage[left=3cm,right=3cm,top=2.5cm,bottom=2.5cm,headheight=28pt]{geometry}
+\usepackage[left=3cm,right=3cm,top=2.5cm,bottom=2.5cm,headheight=28pt,headsep=20.25pt,footskip=33pt]{geometry}
 \usepackage{setspace}
 \onehalfspacing
 \usepackage{microtype}
 \usepackage{graphicx}
 \graphicspath{{imagenes/}}
+\usepackage{pdfpages}
 \usepackage{amsmath,amssymb}
 \usepackage{booktabs,longtable,tabularx}
 \usepackage{float}
@@ -28,13 +29,22 @@
 \renewcommand{\lstlistlistingname}{Índice de listados}
 \setcounter{secnumdepth}{3}
 \setcounter{tocdepth}{2}
-\pagestyle{fancy}
-\fancyhf{}
-\fancyhead[L]{\small\nouppercase{\leftmark}}
-\fancyfoot[L]{\small\thesisauthor}
-\fancyfoot[R]{\thepage}
-\renewcommand{\headrulewidth}{0pt}
-\fancypagestyle{plain}{\fancyhf{}\fancyfoot[L]{\small\thesisauthor}\fancyfoot[R]{\thepage}\renewcommand{\headrulewidth}{0pt}}
+\newcommand{\thesisrunningfont}{\normalfont\fontfamily{ptm}\fontsize{12}{14}\selectfont}
+\newcommand{\thesisschoolfooter}{\normalfont\fontfamily{ptm}\fontsize{8}{10}\selectfont\thesisschool{} (UPM)}
+\fancypagestyle{thesisbody}{%
+    \fancyhf{}%
+    \fancyhead[L]{\ifodd\value{page}\else\thesisrunningfont\nouppercase{\leftmark}\fi}%
+    \fancyhead[R]{\ifodd\value{page}\thesisrunningfont\thesisshorttitle\fi}%
+    \fancyfoot[L]{\thesisrunningfont\ifodd\value{page}\thesisauthor\else\thepage\fi}%
+    \fancyfoot[R]{\ifodd\value{page}\thesisrunningfont\thepage\else\thesisschoolfooter\fi}%
+    \renewcommand{\headrulewidth}{0pt}%
+    \renewcommand{\footrulewidth}{0pt}%
+}
+\renewcommand{\chaptermark}[1]{\markboth{\thechapter.\ #1}{}}
+\makeatletter
+\newcommand{\thesisfrontmatter}{\pagestyle{empty}\let\ps@plain\ps@empty}
+\newcommand{\thesisbodymatter}{\pagestyle{thesisbody}\let\ps@plain\ps@thesisbody}
+\makeatother
 \lstset{basicstyle=\ttfamily\small,breaklines=true,numbers=left,numberstyle=\tiny,numbersep=8pt,columns=fullflexible,keepspaces=true,showstringspaces=false,captionpos=b,tabsize=2}
 \definecolor{codeblue}{HTML}{245A9C}
 \definecolor{codegreen}{HTML}{39734D}

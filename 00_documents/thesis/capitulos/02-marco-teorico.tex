@@ -11,7 +11,331 @@
 \pendiente{Explicar la representación numérica, las operaciones polinómicas y las transformadas empleadas.}
 
 \section{FPGA y aceleración hardware}
-\pendiente{Presentar los recursos de la plataforma y las alternativas de arquitectura.}
+\label{sec:fpga-aceleracion}
+
+\subsection{Sistemas en chip}
+
+Los sistemas en chip o SoC (\textit{System on Chip}) integran en un
+mismo circuito las funcionalidades necesarias para una aplicación.
+Los bloques que pueden integrar un SoC son los siguientes.
+
+\begin{itemize}
+    \item \textbf{Procesador.} Se encarga de ejecutar un conjunto de
+    instrucciones en software para realizar operaciones como leer y
+    escribir en memoria o configurar periféricos.
+    \item \textbf{Memoria.} Almacena las instrucciones y los datos
+    que utiliza el procesador o que se transfieren a un periférico.
+    \item \textbf{Interconexión.} Establece la comunicación entre las
+    distintas partes que integran un SoC. En este proyecto se ha
+    empleado el protocolo AXI.
+    \item \textbf{Periféricos.} Para comunicarse con el exterior o con
+    otros componentes se incorporan puertos de entrada y salida e
+    interfaces como UART. El SoC también puede integrar temporizadores.
+\end{itemize}
+
+En este proyecto se utiliza un SoC de la familia Zynq-7000 que integra
+también lógica programable. El sistema de procesamiento (PS) contiene
+el procesador, los controladores de memoria y los periféricos. La
+lógica programable (PL) dispone de recursos como LUT, FF, BRAM y DSP
+que permiten diseñar circuitos para aplicaciones concretas. La
+comunicación entre el PS y la PL se realiza mediante interfaces
+AXI~\cite{amd-zynq-ds190}.
+
+\subsection{FPGA}
+
+A finales del siglo XX, los procesadores constituían una solución
+habitual para el procesado de datos mediante circuitos integrados,
+gracias a su arquitectura compacta y a la rapidez en la ejecución
+de instrucciones. Las aplicaciones que demandaban procesamiento
+paralelo o una alta capacidad de respuesta en tiempo real impulsaron
+el desarrollo de arquitecturas orientadas a implementar algoritmos
+directamente en hardware.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.47\linewidth]{arquitectura-microcontrolador.jpg}
+    \caption[Arquitectura de un microcontrolador]{Arquitectura
+    básica de un microcontrolador~\cite{keim-fpga}.}
+    \label{fig:arquitectura-microcontrolador}
+\end{figure}
+
+En la figura~\ref{fig:arquitectura-microcontrolador} se muestra un
+diagrama básico de la arquitectura de un microcontrolador, formado
+por un procesador, memoria y periféricos. Estos sistemas se utilizan
+por su flexibilidad y bajo coste, y su funcionamiento se define
+mediante el software que ejecuta el procesador. Para implementar
+una función mediante un circuito dedicado se puede recurrir a un
+ASIC (\textit{Application-Specific Integrated Circuit}).
+
+Las ASIC son circuitos integrados diseñados para una aplicación
+específica. Permiten procesar datos en paralelo y ajustar los
+recursos del circuito a las operaciones previstas. Su estructura
+queda fijada durante la fabricación. En este contexto surgen las
+FPGA (\textit{Field-Programmable Gate Arrays}), que permiten
+configurar un circuito digital después de fabricar el dispositivo
+y modificar su diseño durante el desarrollo~\cite{keim-fpga}.
+
+Un antecedente de las FPGA fueron los dispositivos PAL
+(\textit{Programmable Array Logic}), introducidos por Monolithic
+Memories en 1978. Estas estructuras se basaban en matrices de
+lógica AND y OR con una capacidad de configuración limitada.
+En la década de 1980 aparecieron las primeras FPGA, que ampliaron
+la capacidad de la lógica programable mediante bloques lógicos
+e interconexiones configurables~\cite{chm-pal}.
+
+\subsection{Arquitectura de las FPGA}
+
+La funcionalidad a implementar se describe mediante un HDL, un
+lenguaje de descripción de hardware. Las herramientas de
+desarrollo para FPGA permiten, mediante las etapas de síntesis e
+implementación, asignar el diseño a los recursos presentes en la
+FPGA. Una vez realizada la colocación se hace el enrutado, que
+establece las conexiones entre los diferentes recursos.
+
+Una FPGA se compone principalmente de tres elementos: puertos de
+entrada y salida (E/S), bloques lógicos configurables y una matriz
+de interconexión. Los bloques configurables constituyen el núcleo
+de la FPGA. Los puertos de E/S permiten la comunicación con el
+exterior y la matriz de interconexión establece las conexiones
+entre los distintos bloques de la lógica configurable.
+
+En función de la FPGA se dispone de más o menos recursos. En la
+lógica programable del Zynq-7000 se encuentran los siguientes
+recursos~\cite{amd-fpga-ug474,amd-zynq-ds190}.
+
+\begin{itemize}
+    \item \textbf{LUT (\textit{Look-Up Table}).} Este recurso
+    implementa gran parte de la lógica combinacional de la FPGA.
+    En el dispositivo utilizado, las LUT pueden implementar
+    funciones lógicas de hasta seis entradas.
+    \item \textbf{LUTRAM.} Algunas LUT se pueden configurar como
+    memoria distribuida. Se emplean para memorias pequeñas, en
+    las que las entradas de la LUT actúan como direcciones y la
+    salida proporciona el dato almacenado.
+    \item \textbf{FF (\textit{Flip-Flop}).} Estos elementos de
+    memoria se emplean para construir registros y otros circuitos
+    secuenciales síncronos.
+    \item \textbf{BRAM (\textit{Block RAM}).} Son memorias
+    internas formadas por bloques dedicados. En función del
+    tamaño de memoria necesario, se pueden combinar varias BRAM.
+    \item \textbf{DSP.} Son bloques diseñados para realizar
+    operaciones aritméticas como sumas, multiplicaciones y
+    multiplicaciones con acumulación.
+\end{itemize}
+
+En una LUT, la combinación de las entradas selecciona una
+dirección de memoria y el valor almacenado en ella determina la
+salida. De este modo, la LUT puede comportarse como una tabla
+de verdad. En la figura~\ref{fig:arquitectura-fpga} se muestra
+la distribución de los bloques lógicos, las interconexiones y
+los puertos de entrada y salida de una FPGA.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.56\linewidth]{arquitectura-fpga.jpg}
+    \caption[Arquitectura básica de una FPGA]{Arquitectura básica de
+    una FPGA~\cite{mouser-logica-programable}.}
+    \label{fig:arquitectura-fpga}
+\end{figure}
+
+La combinación de FF, LUT, multiplexores y lógica de acarreo
+da lugar a unidades denominadas \textit{slices}, cuya
+arquitectura se muestra de forma simplificada en la
+figura~\ref{fig:arquitectura-slice}. Mediante los multiplexores
+se puede elegir el camino de los datos para obtener la salida
+combinacional de una LUT o registrar esa salida en un FF. En la
+serie 7 de AMD, dos \textit{slices} forman un bloque lógico
+configurable o CLB~\cite{amd-fpga-ug474}.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.51\linewidth]{arquitectura-slice.png}
+    \caption[Ejemplo de la arquitectura de un slice]{Ejemplo
+    simplificado de la arquitectura de un \textit{slice}~\cite{pasca-fpga-slice}.}
+    \label{fig:arquitectura-slice}
+\end{figure}
+
+Para comunicar los distintos recursos de la FPGA se dispone de
+una red de interconexiones. Los bloques se enlazan mediante
+canales de enrutado, que incorporan elementos de conmutación.
+Los bits de configuración determinan qué rutas están activas
+entre los distintos bloques lógicos.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.81\linewidth]{arquitectura-recursos-fpga.png}
+    \caption[Distribución de recursos en una FPGA]{Distribución
+    de los recursos de una FPGA~\cite{sooriyakumar-fpga}.}
+    \label{fig:recursos-fpga}
+\end{figure}
+
+En la figura~\ref{fig:recursos-fpga} se muestran, junto con los
+bloques de lógica configurable, los bloques DSP, las memorias
+BRAM y otros recursos dedicados. Los DSP están diseñados para
+efectuar operaciones aritméticas y las BRAM se emplean para
+almacenar datos temporalmente. Con unos pocos bloques BRAM se
+pueden implementar memorias que ocuparían un número elevado
+de FF, lo que permite reservar los registros para la lógica
+secuencial.
+
+Una de las ventajas de las FPGA es que permiten implementar y
+modificar el diseño sin fabricar un circuito nuevo. Esto facilita
+la realización de prototipos y series pequeñas, en las que el coste
+inicial del diseño y fabricación de un ASIC podría ser difícil de
+amortizar. Además, es posible trabajar con tamaños de palabra
+ajustados a cada operación, lo que ayuda a aprovechar los recursos
+del dispositivo.
+
+Para evaluar el rendimiento de un sistema, dos de las métricas
+que se tienen en cuenta son las siguientes.
+
+\begin{itemize}
+    \item \textbf{Latencia.} Tiempo que transcurre desde que un
+    dato entra en un proceso hasta que se obtiene su resultado.
+    \item \textbf{Tasa de procesamiento (\textit{throughput}).}
+    Cantidad de datos que el sistema puede procesar por unidad
+    de tiempo.
+\end{itemize}
+
+Una técnica habitual para mejorar el rendimiento es la
+segmentación (\textit{pipelining}), que consiste en dividir un
+proceso en diversas etapas secuenciales. Al permitir que varios
+datos sean procesados de forma simultánea, cada uno en una etapa
+distinta, se puede aumentar la tasa de procesamiento. La
+descomposición en operaciones más simples también facilita que
+cada etapa cumpla el periodo de reloj establecido~\cite{cern-fpga-openlab}.
+
+\subsection{Protocolo AXI y transferencias DMA}
+
+Antes de hablar sobre AXI, es necesario introducir AMBA
+(\textit{Advanced Microcontroller Bus Architecture}). AMBA es una
+familia de estándares que define la comunicación de distintos
+módulos en un SoC. Entre estos estándares se encuentran APB, AHB y
+AXI. Este último es el empleado para la comunicación con el
+acelerador~\cite{arm-amba4}.
+
+AXI (\textit{Advanced eXtensible Interface}) es un protocolo de
+comunicación para sistemas en chip. Para llevar a cabo esta
+comunicación, un iniciador emite la transacción y un destino
+responde a la misma. Los diagramas de las transacciones utilizan
+las denominaciones \textit{master} y \textit{slave},
+respectivamente. En las interfaces con direcciones, las
+operaciones de lectura y escritura utilizan cinco canales
+independientes~\cite{arm-axi-ihi0022}.
+
+\begin{itemize}
+    \item \textbf{Dirección de lectura (AR).} Indica la dirección
+    desde la que se leen los datos.
+    \item \textbf{Datos de lectura (R).} Envía los datos leídos y
+    el estado de la lectura.
+    \item \textbf{Dirección de escritura (AW).} Indica la dirección
+    en la que se escriben los datos.
+    \item \textbf{Datos de escritura (W).} Envía los datos que se
+    van a escribir.
+    \item \textbf{Respuesta de escritura (B).} Indica el estado
+    de la operación de escritura.
+\end{itemize}
+
+Cada canal tiene asociadas las señales \texttt{VALID} y
+\texttt{READY}. La primera indica que la información es válida
+y la segunda que el receptor está disponible para recibirla.
+Estas señales definen el mecanismo de sincronización o
+\textit{handshake}. La transferencia se produce en un flanco del
+reloj cuando ambas señales están activas.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.84\linewidth]{axi-lectura.png}
+    \caption[Transacción de lectura AXI]{Transacción de lectura
+    en el protocolo AXI~\cite{arm-axi-ihi0022}.}
+    \label{fig:axi-lectura}
+\end{figure}
+
+En la figura~\ref{fig:axi-lectura} se representa el procedimiento
+de lectura. Para ello, el iniciador envía la dirección desde la
+que quiere leer y el destino le envía los datos solicitados por
+el canal de lectura.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.76\linewidth]{axi-escritura.png}
+    \caption[Transacción de escritura AXI]{Transacción de escritura
+    en el protocolo AXI~\cite{arm-axi-ihi0022}.}
+    \label{fig:axi-escritura}
+\end{figure}
+
+En la figura~\ref{fig:axi-escritura} se representa el procedimiento
+de escritura. El iniciador envía la dirección y los datos a
+escribir por canales independientes. Una vez completada la
+operación, el destino envía una respuesta que indica su estado.
+
+Para la comunicación entre los distintos módulos del proyecto se
+emplean las siguientes interfaces~\cite{arm-axi-ihi0022,arm-amba4,amd-axi-dma}.
+
+\begin{itemize}
+    \item \textbf{AXI4-Lite.} Las transacciones transfieren un
+    único dato y se emplean para acceder a los registros de
+    configuración y estado del acelerador.
+    \item \textbf{AXI4 con direcciones.} Cada canal tiene su
+    propio \textit{handshake}. Las transacciones pueden realizarse
+    en ráfagas, en las que una solicitud indica la dirección
+    inicial y las características de los datos que se van a
+    transferir. En este proyecto se emplea en el lado de memoria
+    del núcleo DMA.
+    \item \textbf{AXI4-Stream.} Se basa en el intercambio de un
+    flujo de datos sin direcciones de memoria. El
+    \textit{handshake} se realiza mediante las señales
+    \texttt{TVALID} y \texttt{TREADY}. En este proyecto se utiliza
+    para intercambiar datos entre el núcleo DMA y el acelerador.
+\end{itemize}
+
+El DMA (\textit{Direct Memory Access}) permite transferir bloques
+de datos entre la memoria y el acelerador. El procesador indica
+la dirección de memoria y la longitud de la transferencia, y el
+controlador DMA se encarga de mover los datos. El núcleo AXI DMA
+comunica la interfaz con direcciones de memoria y las interfaces
+de flujo~\cite{amd-axi-dma}. La conexión de estas interfaces en el
+proyecto se detalla en el capítulo~\ref{ch:design}.
+
+\subsection{Aceleradores hardware}
+
+El aumento de la complejidad de los algoritmos de procesamiento
+de datos puede dificultar la obtención de resultados con baja
+latencia mediante la ejecución en un procesador de propósito
+general. Para reducir el tiempo de ejecución se recurre a la
+aceleración hardware, que consiste en trasladar al hardware
+parte de las operaciones que se ejecutaban en software.
+
+Los ASIC proporcionan una arquitectura dedicada a una tarea
+concreta, definida durante la fabricación. Las FPGA permiten
+implementar circuitos que ejecutan operaciones en paralelo y
+reconfigurarlos cuando cambia el diseño. En un SoC que integra
+un procesador y lógica programable, el procesador sigue realizando
+las tareas de control y gestión del sistema y el hardware
+dedicado implementa las operaciones que se le asignan. Este
+reparto es el empleado en el proyecto.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.92\linewidth]{flujo-aceleracion-fpga.png}
+    \caption[Proceso de aceleración en una FPGA]{Ejemplo de
+    aceleración con una FPGA conectada por PCIe~\cite{xilinx-fundamentos-aceleracion}.}
+    \label{fig:flujo-aceleracion-fpga}
+\end{figure}
+
+En la figura~\ref{fig:flujo-aceleracion-fpga} se representa el
+flujo temporal de un acelerador conectado a un procesador
+mediante PCIe. La CPU inicia la operación y envía los datos a la
+FPGA. Una vez realizado el cálculo, el resultado se devuelve al
+procesador. En el SoC del proyecto se sigue el mismo reparto de
+trabajo y las transferencias entre el sistema de procesamiento
+y la lógica programable se realizan mediante AXI.
+
+Al evaluar el rendimiento de la operación se considera el tiempo
+empleado en preparar y transferir los datos, realizar el cálculo
+y recuperar el resultado o leer el estado. También se tiene en
+cuenta la ocupación de los recursos del dispositivo. Estos
+aspectos se analizan en el capítulo~\ref{ch:results}.
 
 \section{Trabajos relacionados}
 \pendiente{Comparar implementaciones publicadas bajo condiciones explícitas y con referencias.}
