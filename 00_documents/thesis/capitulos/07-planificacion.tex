@@ -1,0 +1,83 @@
+\chapter{Planificación temporal y presupuesto}
+\label{ch:planning}
+
+En este capítulo se recoge la planificación temporal del proyecto y
+se estima el coste del trabajo y de los recursos utilizados durante
+su desarrollo.
+
+\section{Planificación temporal}
+
+Para organizar las tareas del proyecto se ha elaborado el diagrama
+de Gantt de la figura~\ref{fig:gantt-tfm}, que recoge las fases de
+desarrollo y de redacción de la memoria. Los intervalos de cada fase
+se han reconstruido por meses a partir de los hitos registrados en
+el repositorio.
+
+\begin{figure}[H]
+    \centering
+    \small
+    \newcommand{\mesactivo}{\textcolor{orange!85!black}{\rule{0.055\textwidth}{1.3ex}}}
+    \begin{tabularx}{\textwidth}{@{}X@{\hspace{0.6em}}*{10}{>{\centering\arraybackslash}p{0.055\textwidth}@{}}}
+        \toprule
+        & \multicolumn{10}{c}{2026} \\
+        Fase & Mar & Abr & May & Jun & Jul & Ago & Sep & Oct & Nov & Dic \\
+        \midrule
+        Estudio de alternativas y diseño inicial
+            & \mesactivo & \mesactivo & & & & & & & & \\
+        Módulos e interfaz AXI/DMA
+            & & \mesactivo & & \mesactivo & \mesactivo & & & & & \\
+        Generación de claves y firma
+            & & & & \mesactivo & \mesactivo & \mesactivo & \mesactivo & \mesactivo & \mesactivo & \\
+        Desarrollo del verificador e integración en placa
+            & & & & & & & \mesactivo & \mesactivo & & \\
+        Redacción de la memoria
+            & & & & & & & & \mesactivo & \mesactivo & \mesactivo \\
+        Medición y análisis de resultados
+            & & & & & & & & & & \mesactivo \\
+        \bottomrule
+    \end{tabularx}
+    \caption{Diagrama de Gantt del proyecto.}
+    \label{fig:gantt-tfm}
+\end{figure}
+
+En primer lugar, se estudiaron las alternativas de aceleración y se
+definió el diseño inicial. A continuación, se desarrollaron los primeros
+módulos de la lógica programable y se comprobaron las transferencias
+mediante DMA. Durante el verano se avanzó en la generación de claves
+y la integración de la firma. En septiembre y octubre se desarrollaron
+los módulos del verificador y se comprobó su funcionamiento en placa.
+La implementación de la firma se completó en noviembre. La redacción
+de la memoria comenzó en octubre y en diciembre se incorporaron las
+mediciones de rendimiento y el análisis de los resultados.
+
+\section{Presupuesto}
+
+Una vez recogidas las fases del proyecto, se estiman los costes
+asociados al personal, a los equipos y a las herramientas de
+desarrollo. Las partidas se recogen en la
+tabla~\ref{tab:presupuesto-tfm}. Para el personal se considera un
+coste de referencia de 35\,000~\texteuro{} al año y se imputa la
+parte proporcional a los diez meses del calendario del proyecto.
+
+Para el ordenador y la placa PYNQ-Z2 se aplica una amortización lineal
+de diez meses, con una vida útil de cinco y cuatro años, respectivamente.
+Para Vivado y Vitis se estima un coste de licencia de 0~\texteuro{}.
+
+\begin{table}[H]
+    \centering
+    \small
+    \caption{Presupuesto estimado del proyecto.}
+    \label{tab:presupuesto-tfm}
+    \begin{tabularx}{\textwidth}{@{}X r c r@{}}
+        \toprule
+        Concepto & Valor de referencia & Vida útil & Coste imputado \\
+        \midrule
+        Personal      & 35\,000~\texteuro{}/año & ---    & 29\,166,67~\texteuro{} \\
+        Ordenador     & 400~\texteuro{}         & 5 años & 66,67~\texteuro{} \\
+        Placa PYNQ-Z2 & 150~\texteuro{}         & 4 años & 31,25~\texteuro{} \\
+        Vivado y Vitis & 0~\texteuro{}          & ---    & 0,00~\texteuro{} \\
+        \midrule
+        \textbf{Total} & & & \textbf{29\,264,59~\texteuro{}} \\
+        \bottomrule
+    \end{tabularx}
+\end{table}

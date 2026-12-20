@@ -7,6 +7,7 @@
 #include "xil_cache.h"
 #include "xil_printf.h"
 #include "xparameters.h"
+#include "xtime_l.h"
 
 #define HAWK_FPGA_DMA_ID        XPAR_AXI_DMA_0_DEVICE_ID
 #define HAWK_FPGA_AXI_ADDR      XPAR_HAWK_ACC_0_S00_AXI_BASEADDR
@@ -30,6 +31,21 @@
 #endif
 
 static XAxiDma hawk_dma;
+static HawkFpgaTiming *active_timing;
+
+void HawkFpgaSetTiming(HawkFpgaTiming *timing)
+{
+    active_timing = timing;
+}
+
+static XTime timing_now(void)
+{
+    XTime now = 0;
+    if (active_timing != NULL) {
+        XTime_GetTime(&now);
+    }
+    return now;
+}
 
 static int32_t hawk_tx_buffer[4U * (HAWK_MAX_N / 32U) + 2U * HAWK_MAX_N]
     __attribute__((aligned(64)));
@@ -210,6 +226,7 @@ int HawkFpgaSendX(const int32_t x0[HAWK_N],
     Xil_DCacheFlushRange((UINTPTR)hawk_tx_buffer, transfer_bytes);
 
     /* Rearma la entrada AXI Stream para este segundo paquete DMA. */
+    XTime start = timing_now();
     HAWK_ACC_mWriteReg(HAWK_FPGA_AXI_ADDR, HAWK_FPGA_START_OFFSET, 1U);
 
     status = XAxiDma_SimpleTransfer(&hawk_dma,
@@ -222,6 +239,9 @@ int HawkFpgaSendX(const int32_t x0[HAWK_N],
 
     if (WaitForDma(XAXIDMA_DMA_TO_DEVICE) != 0) {
         return -3;
+    }
+    if (active_timing) {
+        active_timing->tx_ticks += timing_now() - start;
     }
 
     return 0;
@@ -238,6 +258,7 @@ int HawkFpgaReceiveS1(int32_t s1[HAWK_N])
     Xil_DCacheInvalidateRange((UINTPTR)hawk_rx_buffer,
                               (HAWK_FPGA_RX_WORDS * sizeof(hawk_rx_buffer[0])));
 
+    XTime start = timing_now();
     status = XAxiDma_SimpleTransfer(&hawk_dma,
                                     (UINTPTR)hawk_rx_buffer,
                                     (HAWK_FPGA_RX_WORDS * sizeof(hawk_rx_buffer[0])),
@@ -248,6 +269,9 @@ int HawkFpgaReceiveS1(int32_t s1[HAWK_N])
 
     if (WaitForDma(XAXIDMA_DEVICE_TO_DMA) != 0) {
         return -3;
+    }
+    if (active_timing) {
+        active_timing->rx_ticks += timing_now() - start;
     }
 
     Xil_DCacheInvalidateRange((UINTPTR)hawk_rx_buffer,
@@ -295,6 +319,7 @@ int HawkFpgaCalculateT(const uint32_t h0[HAWK_N_WORDS32],
 
     HAWK_ACC_mWriteReg(HAWK_FPGA_AXI_ADDR, HAWK_FPGA_START_OFFSET, 1U);
 
+    XTime start = timing_now();
     /* Preparar primero MM2S para enviar las entradas a la FPGA. */
     status = XAxiDma_SimpleTransfer(&hawk_dma,
                                     (UINTPTR)hawk_tx_buffer,
@@ -317,8 +342,13 @@ int HawkFpgaCalculateT(const uint32_t h0[HAWK_N_WORDS32],
     if (WaitForDma(XAXIDMA_DMA_TO_DEVICE) != 0) {
         return -6;
     }
+    XTime tx_done = timing_now();
     if (WaitForDma(XAXIDMA_DEVICE_TO_DMA) != 0) {
         return -7;
+    }
+    if (active_timing) {
+        active_timing->tx_ticks += tx_done - start;
+        active_timing->rx_ticks += timing_now() - tx_done;
     }
 
     Xil_DCacheInvalidateRange(
@@ -382,6 +412,7 @@ int HawkFpgaVerify(const uint32_t h0[HAWK_N_WORDS32],
     HAWK_ACC_mWriteReg(HAWK_FPGA_AXI_ADDR, HAWK_FPGA_MODE_OFFSET, 1U);
     HAWK_ACC_mWriteReg(HAWK_FPGA_AXI_ADDR, HAWK_FPGA_SIZE_OFFSET, HAWK_N);
     /* Start captura el tamano y borra el resultado anterior en el RTL. */
+    XTime start = timing_now();
     HAWK_ACC_mWriteReg(HAWK_FPGA_AXI_ADDR, HAWK_FPGA_START_OFFSET, 1U);
     if (XAxiDma_SimpleTransfer(&hawk_dma, (UINTPTR)hawk_verify_tx_buffer,
                                (HAWK_FPGA_VERIFY_WORDS * sizeof(hawk_verify_tx_buffer[0])),
@@ -392,12 +423,17 @@ int HawkFpgaVerify(const uint32_t h0[HAWK_N_WORDS32],
         return VerifyTransportError(-5, "MM2S transfer error or timeout");
     }
 
+    XTime tx_done = timing_now();
     while (timeout-- != 0U) {
         const uint32_t status = HAWK_ACC_mReadReg(HAWK_FPGA_AXI_ADDR,
                                                  HAWK_FPGA_VERIFY_OFFSET);
         last_status = status;
         if ((status & HAWK_FPGA_VERIFY_DONE) != 0U) {
             *error = status & HAWK_FPGA_VERIFY_ERROR;
+            if (active_timing) {
+                active_timing->tx_ticks += tx_done - start;
+                active_timing->done_ticks += timing_now() - tx_done;
+            }
             return 0;
         }
     }

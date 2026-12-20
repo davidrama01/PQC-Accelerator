@@ -1,0 +1,154 @@
+\chapter{Metodología y herramientas empleadas}
+\label{ch:methodology}
+
+En este capítulo se describe el proceso seguido para desarrollar el
+acelerador y las herramientas empleadas en cada fase. También se explica
+cómo se verificaron los módulos por separado y cómo se comprobó el
+funcionamiento del sistema completo en placa.
+
+\section{Flujo de desarrollo}
+
+En primer lugar, se estudiaron distintas alternativas de aceleración
+y se seleccionó el esquema de firma HAWK. A partir de su
+especificación~\cite{hawk-spec-2025}, se identificaron las tareas de
+generación de claves, firma y verificación, y se decidió cuáles se
+ejecutarían en el procesador y cuáles en la lógica programable. El
+reparto de estas tareas se detalla en el capítulo~\ref{ch:design}.
+
+A continuación, se desarrollaron los módulos en VHDL y el software
+en C. Para poder comprobar las transferencias antes de integrar los
+módulos de cálculo, se preparó una primera versión con un contador en
+la lógica programable. Esta versión permitió comprobar la comunicación
+entre el procesador y la lógica programable mediante DMA.
+
+Los módulos se fueron probando en simulación a medida que se
+desarrollaban. Una vez integrados en el diseño, se realizó la síntesis
+y la implementación, y se generó el \textit{bitstream} para programar
+la placa. Por último, se ejecutó la aplicación de prueba en el
+procesador para verificar el funcionamiento conjunto de ambos
+componentes y realizar las medidas de rendimiento.
+
+\section{Plataforma y herramientas}
+
+\subsection{Lenguaje HDL: VHDL}
+
+Para describir los circuitos digitales del acelerador se empleó
+VHDL. Mediante este lenguaje se definió el comportamiento del
+diseño a nivel de transferencia de registros (RTL) y se comprobó
+por simulación antes de realizar la síntesis. El diseño se dividió
+en módulos con entradas y salidas. Cada módulo describe las
+operaciones que realiza y las señales que controlan su ejecución.
+Al instanciar los módulos en un nivel superior se conectan sus
+puertos y se incorpora su lógica al diseño. Esta organización
+permite comprobar cada módulo por separado y después como parte
+del acelerador.
+
+\subsection{Entorno de diseño: Vivado}
+
+Vivado 2022.1 se utilizó para simular, sintetizar e implementar el
+diseño. La figura~\ref{fig:flujo-vivado} muestra el flujo general
+de Vivado. En este proyecto se siguieron las siguientes
+etapas~\cite{amd-vivado-ug892}.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.93\linewidth]{flujo-vivado.png}
+    \caption[Flujo general de diseño en Vivado]{Flujo general de
+    diseño en Vivado~\cite{amd-vivado-ug904}.}
+    \label{fig:flujo-vivado}
+\end{figure}
+
+\begin{enumerate}
+    \item \textbf{Diseño RTL e integración.} En Vivado se combinaron
+    dos formas de describir el diseño. Por una parte, se
+    desarrollaron los módulos del acelerador en VHDL y se
+    comprobaron con el simulador XSim. Por otra parte, se utilizó
+    el diagrama de bloques para conectar la IP del acelerador con
+    el sistema de procesamiento y el núcleo AXI DMA.
+
+    \item \textbf{Síntesis.} La descripción RTL se convirtió en una
+    red lógica formada por recursos del dispositivo. Vivado
+    distingue entre restricciones físicas, como la asignación de
+    pines, y restricciones temporales, como el periodo del reloj.
+    Durante la síntesis se obtiene una primera estimación de la
+    utilización de recursos y se puede realizar un análisis
+    temporal preliminar.
+
+    \item \textbf{Implementación.} Primero se optimizó la red
+    lógica obtenida en la síntesis. Después se realizó la
+    colocación, que asigna una ubicación a los recursos en la
+    lógica programable, y el enrutado, que establece las conexiones
+    entre ellos. Una vez enrutado el diseño, se comprobó el
+    cumplimiento de las restricciones temporales y se obtuvieron
+    los informes de utilización y potencia estimada.
+
+    \item \textbf{Generación del \textit{bitstream}.} Se generó el
+    fichero de configuración a partir del diseño implementado.
+    Con este fichero se programó la lógica de la placa para
+    realizar las pruebas.
+\end{enumerate}
+
+\subsection{Entorno de desarrollo software: Vitis}
+
+Para desarrollar la aplicación que se ejecuta en el procesador se
+utilizó Vitis 2022.1. La plataforma software se prepara a partir de
+la descripción hardware exportada desde Vivado en un archivo
+\texttt{.xsa}~\cite{amd-vitis-ug1400}. Esta descripción permite que
+la aplicación en C disponga de la configuración de los periféricos
+del diseño. La aplicación se encarga de preparar los datos,
+controlar las transferencias al acelerador y comprobar los
+resultados. La comunicación con el ordenador para las pruebas y la
+recogida de medidas se realiza mediante UART.
+
+\subsection{Características de la placa}
+
+Se utilizó la placa PYNQ-Z2 (figura~\ref{fig:placa-pynq-z2}),
+basada en el dispositivo Zynq-7020
+\texttt{XC7Z020-1CLG400C}. Este dispositivo integra un sistema de
+procesamiento (PS) con dos núcleos ARM Cortex-A9 y una lógica
+programable (PL)~\cite{tul-pynq-z2}. Sus recursos se recogen en la
+figura~\ref{fig:recursos-zynq-7020}. La placa permite ejecutar la
+aplicación en el PS y conectar el acelerador implementado en la PL
+mediante interfaces AXI. Para la lógica programable se fijó una
+frecuencia de trabajo de 100~MHz, correspondiente a un periodo de
+reloj de 10~ns.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.66\linewidth]{placa-pynq-z2.jpg}
+    \caption[Placa PYNQ-Z2]{Placa de desarrollo PYNQ-Z2~\cite{amd-pynq-z2}.}
+    \label{fig:placa-pynq-z2}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.93\linewidth]{recursos-zynq-7020.png}
+    \caption[Características del dispositivo Zynq-7000]{Características
+    del dispositivo Zynq-7000 de la PYNQ-Z2~\cite{amd-pynq-z2}.}
+    \label{fig:recursos-zynq-7020}
+\end{figure}
+
+\section{Estrategia de verificación}
+
+En primer lugar, se realizaron simulaciones RTL a nivel unitario
+y a nivel de sistema. En las pruebas unitarias se aplicaron
+vectores de entrada a cada módulo y se compararon sus salidas con
+los resultados esperados. Para algunas operaciones se utilizaron
+modelos en Python para obtener los valores de referencia. También
+se comprobó el comportamiento ante un reinicio y la señalización
+de errores en los módulos que disponen de esta función.
+
+Las simulaciones de sistema permitieron comprobar el funcionamiento
+conjunto de los módulos de firma y de verificación en la lógica
+programable. Las transferencias por DMA y la ejecución del
+software se verificaron después en placa. Para ello, la aplicación
+de prueba generó un par de claves, firmó un mensaje y verificó la
+firma obtenida. También se introdujeron entradas inválidas y se
+comprobó el resultado devuelto por el sistema.
+
+Las comprobaciones en placa se realizaron para HAWK-256, HAWK-512
+y HAWK-1024. Una prueba se consideró superada cuando el resultado
+coincidió con el esperado. El tiempo de ejecución se midió desde
+el procesador y, para cada operación y configuración, se tomó la
+mediana de cinco repeticiones. Los casos de prueba y sus resultados
+se recogen en el capítulo~\ref{ch:results}.

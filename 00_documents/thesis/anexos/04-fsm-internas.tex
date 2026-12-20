@@ -1,0 +1,70 @@
+\chapter{Máquinas de estados internas}
+\label{anexo:fsm-internas}
+\label{anexo:fsm-rebuild-s0}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth,height=0.65\textheight,keepaspectratio]{fsm-rebuild-s0.pdf}
+    \caption{Máquina de estados del módulo \texttt{rebuild\_s0}.}
+    \label{fig:fsm-rebuild-s0}
+\end{figure}
+
+\clearpage
+\section{Transformada rápida de Fourier}
+\label{anexo:fsm-fft}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth,height=0.84\textheight,keepaspectratio]{fsm-fft.pdf}
+    \caption{Máquina de estados del módulo \texttt{fft}.}
+    \label{fig:fsm-fft}
+\end{figure}
+
+\clearpage
+\section{Transformada rápida de Fourier inversa}
+\label{anexo:fsm-ifft}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth,height=0.84\textheight,keepaspectratio]{fsm-ifft.pdf}
+    \caption{Máquina de estados del módulo \texttt{ifft}.}
+    \label{fig:fsm-ifft}
+\end{figure}
+
+\clearpage
+\section{Cálculo de la norma polinómica}
+\label{anexo:fsm-polyqnorm}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[page=1,width=\textwidth,height=0.84\textheight,keepaspectratio]{fsm-polyqnorm.pdf}
+    \caption{FSM de \texttt{polyqnorm}: carga, NTT e inversión modular.}
+    \label{fig:fsm-polyqnorm-1}
+\end{figure}
+
+\clearpage
+\begin{figure}[H]
+    \centering
+    \includegraphics[page=2,width=\textwidth,height=0.88\textheight,keepaspectratio]{fsm-polyqnorm.pdf}
+    \caption{FSM de \texttt{polyqnorm}: cálculo y almacenamiento de $d$ y $e$.}
+    \label{fig:fsm-polyqnorm-2}
+\end{figure}
+
+\clearpage
+\begin{figure}[H]
+    \centering
+    \includegraphics[page=3,width=\textwidth,height=0.88\textheight,keepaspectratio]{fsm-polyqnorm.pdf}
+    \caption{FSM de \texttt{polyqnorm}: productos y acumulación de la norma.}
+    \label{fig:fsm-polyqnorm-3}
+\end{figure}
+
+\clearpage
+\section{Transformada teórica de números}
+\label{anexo:fsm-ntt}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth,height=0.84\textheight,keepaspectratio]{fsm-ntt.pdf}
+    \caption{Máquina de estados del módulo \texttt{ntt}.}
+    \label{fig:fsm-ntt}
+\end{figure}

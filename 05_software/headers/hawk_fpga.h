@@ -7,6 +7,16 @@
 /* Inicializa una vez el AXI DMA usado por el acelerador HAWK. */
 int HawkFpgaInit(void);
 
+/* Disjoint elapsed intervals observed by the PS, in global timer ticks.
+ * RX completion includes waiting for the PL to produce its output. */
+typedef struct {
+    uint64_t tx_ticks;
+    uint64_t rx_ticks;
+    uint64_t done_ticks;
+} HawkFpgaTiming;
+
+void HawkFpgaSetTiming(HawkFpgaTiming *timing);
+
 /*
  * Envia h0, h1, F mod 2, G mod 2, f y g al acelerador y recibe t0 y t1.
  * Los polinomios binarios contienen HAWK_N_WORDS32 palabras; f y g contienen

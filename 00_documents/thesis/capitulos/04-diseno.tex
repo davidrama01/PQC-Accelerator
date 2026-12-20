@@ -1,0 +1,1152 @@
+\chapter{Diseño del acelerador HAWK}
+\label{ch:design}
+
+\section{Estudio y selección de aceleradores criptográficos}
+Previo al diseño del acelerador, se realizó un estudio 
+de los esquemas de firma poscuántica que participaban en la segunda
+ronda del proceso de firmas adicionales del NIST. 
+En esta primera fase se realizó un análisis para su 
+implementación parcial o total de los diferentes 
+algoritmos propuestos.
+El estudio completo se recoge en el apéndice~\ref{anexo:aceleradores}.
+
+
+Para el estudio se emplearon los siguientes criterios de selección:
+\begin{enumerate}
+    \item Viabilidad de implementación.
+    \item Complejidad de las operaciones.
+    \item Consumo de recursos y memoria.
+    \item Complejidad del control.
+    \item Disponibilidad de implementaciones y documentación.
+    \item Potencial de aceleración.
+    \item Adecuación a una arquitectura hardware-software.
+    \item Carga de hashing.
+\end{enumerate}
+
+
+El orden de preferencia de los candidatos se recoge en la
+tabla~\ref{tab:eval-clasificacion} del
+apéndice~\ref{anexo:aceleradores}.
+
+Los esquemas multivariantes como UOV, consistente en la resolución de problemas matriciales,
+fueron considerados inicialmente. 
+Sin embargo, se descartaron por el elevado consumo de BRAM y LUT en algunas de las implementaciones revisadas.
+
+Aunque para el esquema HAWK no se identificaron diseños totales o parciales en FPGA en la revisión realizada, 
+se realizó un análisis cualitativo en función de las prestaciones necesarias para el mismo. 
+Por tanto, uno de los resultados que se analizarán será la utilización de recursos del acelerador de HAWK.
+
+HAWK se seleccionó por la ausencia de operaciones en coma flotante, reduciendo su complejidad en hardware. 
+Posteriormente, se tuvieron en consideración las limitaciones existentes del SoC PYNQ-Z2.
+Para esta implementación se optó por un diseño dual entre procesador y lógica programable.
+En futuros capítulos se detallará la distribución de tareas en función de las prestaciones.
+
+La selección y diseño de HAWK se realizó con anterioridad al conocimiento de la retirada de HAWK.
+Sin embargo, no compromete la finalidad del proyecto ya que se busca la viabilidad de implementar
+algoritmos de firma poscuántica en lógica programable frente a un diseño completo en procesador.
+
+\section{Arquitectura general del acelerador}
+\label{sec:arquitectura-acelerador}
+
+\subsection{Alcance del acelerador}
+
+El sistema desarrollado contempla los procesos de generación
+de claves, generación de firmas y verificación de firmas
+descritos en el capítulo~\ref{ch:background}.
+En este capítulo se presenta la distribución de tareas
+entre el procesador y la lógica programable.
+
+El esquema criptográfico consta de tres funcionalidades:
+\begin{enumerate}
+    \item Generación de claves: produce una clave privada,
+    que debe mantenerse secreta, y una clave pública, que puede compartirse.
+    \item Generación de firmas: utiliza la clave privada
+    para generar una firma asociada a un mensaje.
+    \item Verificación de firmas: utiliza la clave pública
+    para comprobar la validez de la firma asociada al mensaje.
+    Una firma inválida se rechaza.
+\end{enumerate}
+Se han implementado estos tres procesos en el sistema.
+A continuación se determina la gestión de tareas para cada proceso.
+
+\subsection{Distribución de tareas}
+\subsubsection{Generación de claves}
+
+La figura~\ref{fig:hawk-keygen} reproduce el algoritmo de generación
+de claves \texttt{HawkKeyGen} de la especificación de HAWK
+\cite[p.~24, algoritmo~13]{hawk-spec-2025}. Sus pasos se utilizan
+como referencia para describir la distribución de tareas entre
+el procesador y la lógica programable.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth,height=0.73\textheight,keepaspectratio]{hawk-keygen.pdf}
+    \caption{Generación del par de claves de HAWK mediante \texttt{HawkKeyGen}.
+    Fuente: algoritmo 13 de la especificación de HAWK, versión 1.1
+    \cite[p.~24]{hawk-spec-2025}.}
+    \label{fig:hawk-keygen}
+\end{figure}
+
+En un primer análisis, se determinan las implementaciones que hay que realizar:
+\begin{enumerate}
+    \item Generación de una semilla aleatoria mediante una fuente criptográficamente segura (PS)
+    \item Regeneración de los polinomios $f$ y $g$ a partir de la semilla (PS)
+    \item Comprobación de invertibilidad (PS)
+    \item Cálculo de normas y comprobación de cotas (PS)
+    \item Cálculo de polinomios adjuntos (PS)
+    \item Resolución de la ecuación NTRU (PS)
+    \item Funciones de codificación (PS)
+    \item Cálculo del hash de la clave pública mediante SHAKE256 (PS)
+\end{enumerate}
+
+La generación de claves se realiza íntegramente en el procesador. 
+Cuando alguna de las comprobaciones falla, 
+el algoritmo descarta el candidato y reinicia el proceso. 
+Esto introduce un número variable de iteraciones y 
+complica el control de una implementación en lógica programable. 
+Por ello, se reservan los recursos lógicos disponibles 
+para acelerar la firma y la verificación.
+
+\subsubsection{Generación de la firma}
+
+La figura~\ref{fig:hawk-sign} reproduce el algoritmo de generación
+de firmas \texttt{HawkSign} de la especificación de HAWK
+\cite[p.~28, algoritmo~15]{hawk-spec-2025}. Sus pasos se utilizan
+como referencia para describir la distribución de tareas entre
+el procesador y la lógica programable.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth,height=0.73\textheight,keepaspectratio]{hawk-sign.pdf}
+    \caption{Generación de una firma HAWK mediante \texttt{HawkSign}.
+    Fuente: algoritmo 15 de la especificación de HAWK, versión 1.1
+    \cite[p.~28]{hawk-spec-2025}.}
+    \label{fig:hawk-sign}
+\end{figure}
+
+En un primer análisis se determinan las implementaciones que hay que realizar:
+\begin{enumerate}
+    \item Decodificación de clave privada (PS)
+    \item Regeneración de los polinomios $f$ y $g$ a partir de la semilla (PS)
+    \item Cálculo de $M$ mediante SHAKE256 sobre la concatenación del mensaje y el hash de la clave pública (PS)
+    \item Generación de \texttt{salt} mediante SHAKE256 (PS)
+    \item Generación de $h_0$ y $h_1$ mediante SHAKE256 (PS)
+    \item Cálculo de $t_0$ y $t_1$ a partir de polinomios binarios (PL)
+    \item Generación de la semilla y muestreo de los polinomios $x_0$ y $x_1$ mediante \texttt{SamplerSign} (PS)
+    \item Cálculo y comprobación de la norma (PS)
+    \item Cálculo de $w_1$ (PL)
+    \item Comprobación de \texttt{sym-break} (PL)
+    \item Cálculo de $s_1$ (PL)
+    \item Cálculo de la firma mediante codificación de $s_1$ y \texttt{salt} (PS)
+\end{enumerate}
+
+Para la generación de firmas, se ejecutan en lógica programable los cálculos
+de los polinomios $t_0$, $t_1$, $w_1$ y $s_1$ así como la comprobación y corrección
+de la ruptura de simetría. Por otra parte, el procesador realiza las tareas de
+codificación, hashing, muestreo y generación de variables aleatorias así como
+la comprobación de la norma. Esta distribución permite acelerar las operaciones aritméticas
+mediante el uso de recursos DSP de la lógica programable.
+
+El algoritmo repite el intento cuando la norma supera la cota establecida
+o cuando falla la codificación de la firma. 
+En ambos casos, vuelve a la generación de \texttt{salt}, 
+sin repetir la decodificación de la clave privada 
+ni la regeneración de los polinomios $f$ y $g$.
+
+\subsubsection{Verificación de la firma}
+
+La figura~\ref{fig:hawk-verify} reproduce el algoritmo de verificación
+de firmas \texttt{HawkVerify} de la especificación de HAWK
+\cite[p.~36, algoritmo~20]{hawk-spec-2025}. Sus pasos se utilizan
+como referencia para describir la distribución de tareas entre
+el procesador y la lógica programable.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth,height=0.73\textheight,keepaspectratio]{hawk-verify.pdf}
+    \caption{Verificación de una firma HAWK mediante \texttt{HawkVerify}.
+    Fuente: algoritmo 20 de la especificación de HAWK, versión 1.1
+    \cite[p.~36]{hawk-spec-2025}.}
+    \label{fig:hawk-verify}
+\end{figure}
+
+En un primer análisis se determinan las implementaciones que hay que realizar:
+\begin{enumerate}
+    \item Decodificación de la firma y la clave pública (PS)
+    \item Cálculo de hash de la clave pública mediante SHAKE256 (PS)
+    \item Cálculo de $M$ mediante SHAKE256 sobre la concatenación del mensaje y el hash de la clave pública (PS)
+    \item Generación de $h_0$ y $h_1$ mediante SHAKE256 (PS)
+    \item Cálculo de $w_1$ (PS)
+    \item Comprobación de \texttt{sym-break} (PL)
+    \item Cálculo de $w_0$ mediante \texttt{RebuildS0} (PL)
+    \item Cálculo de $r_1$ y $r_2$ mediante \texttt{PolyQNorm} (PL)
+    \item Comprobación de igualdad entre $r_1$ y $r_2$ y de divisibilidad de $r_1$ entre $n$ (PL)
+    \item Comparación de $r_1/n$ con la cota superior (PL)
+\end{enumerate}
+
+Para la verificación de la firma se distribuyeron las tareas análogamente
+a la generación de firmas. Los principales cálculos aritméticos
+se realizan en lógica programable mientras que las codificaciones, decodificaciones
+y cálculos de hash se realizan en el procesador. El cálculo de $w_1$ se realizó
+en procesador para reducir el movimiento de datos entre procesador y
+lógica programable.
+
+En este caso, no se da ninguna condición para tener que reiniciar el procesamiento
+en caso de error. Se reporta al procesador si la firma es válida o no según el
+resultado de las operaciones.
+
+\subsection{Arquitectura del sistema}
+
+En esta sección se describen los elementos que conforman la arquitectura
+general del sistema, la interfaz de comunicación empleada y la gestión de tareas.
+
+La figura~\ref{fig:diagrama-bloques-hawk} muestra el diagrama de bloques
+del sistema, que integra el procesador Zynq, el acelerador HAWK,
+el controlador DMA y las interconexiones AXI.
+
+\begin{figure}[H]
+    \centering
+    \begingroup
+    \setlength{\unitlength}{0.000534188\textwidth}
+    \linethickness{1pt}
+    \begin{picture}(1872,288)
+        \put(0,0){\includegraphics[width=\textwidth]{diagrama-bloques-hawk.png}}
+        \color{violet}\put(44,113){\framebox(245,144){}}
+        \color{orange!85!black}\put(345,40){\framebox(239,150){}}
+        \color{teal}\put(636,53){\framebox(278,148){}}
+        \color{magenta}\put(969,69){\framebox(253,140){}}
+        \color{blue}\put(1289,51){\framebox(422,199){}}
+    \end{picture}
+    \endgroup
+    \par\smallskip
+    {\small
+    \textcolor{violet}{\textbf{1. Interconexión de control}}\quad
+    \textcolor{orange!85!black}{\textbf{2. Acelerador HAWK}}\quad
+    \textcolor{teal}{\textbf{3. DMA}}\par
+    \textcolor{magenta}{\textbf{4. Interconexión de memoria}}\quad
+    \textcolor{blue}{\textbf{5. Sistema de procesamiento Zynq}}\par}
+    \caption{Diagrama de bloques del sistema de aceleración de HAWK en Vivado.}
+    \label{fig:diagrama-bloques-hawk}
+\end{figure}
+
+El sistema consta de los siguientes componentes:
+\begin{enumerate}
+    \item Sistema de procesamiento Zynq: Ejecuta las funciones de software del acelerador,
+    inicia las transferencias de datos, configura las IP y escribe y lee registros de la lógica programable.
+    \item Acelerador HAWK: Implementa la lógica programable del acelerador HAWK para la firma
+    y verificación de la firma. Controla el camino de datos y el camino de control.
+    \item DMA: Realiza las transferencias de datos entre la memoria DDR y el acelerador.
+    El canal MM2S lee datos de memoria y los envía al acelerador. 
+    El canal S2MM recibe los datos del acelerador y los escribe en memoria.
+    \item Interconexiones: Proporcionan los canales de comunicación para el control y transferencia de datos.
+    Hay dos interconexiones. La interconexión de control permite al procesador comunicarse
+    con los registros del DMA y el acelerador. 
+    La interconexión de memoria conecta el DMA con el sistema de procesamiento para acceder a la memoria DDR.
+\end{enumerate}
+
+En el proceso de generación de claves no interviene el DMA, ya que
+el procesamiento se realiza únicamente en PS. 
+Para la firma y la verificación intervienen el PS y la PL, con el siguiente flujo general:
+\begin{enumerate}
+    \item El procesador configura el acelerador y el DMA
+    \item El procesador inicia las transferencias necesarias
+    mediante los canales MM2S y, cuando corresponde, S2MM.
+    \item El DMA transfiere los datos entre la memoria DDR
+    y el acelerador.
+    \item El procesador comprueba la finalización de las
+    transferencias y de la operación.
+\end{enumerate}
+
+\subsubsection{Interfaz del acelerador}
+
+Para diseñar la interfaz del acelerador se deben conocer
+las interfaces de los componentes con los que se comunica.
+El acelerador se comunica con un DMA que tiene una interfaz AXI4-Stream.
+Por tanto, los datos entran y salen del acelerador mediante esta interfaz.
+AXI4-Stream proporciona una transferencia unidireccional desde una interfaz 
+maestra hacia una esclava. En este diseño, la interfaz maestra del acelerador 
+envía datos al DMA para almacenarlos en DDR, mientras que la interfaz esclava 
+recibe del DMA los datos leídos de DDR.
+
+Sin embargo, no es suficiente con dos interfaces AXI4-Stream. Se necesita conocer
+el estado de las transacciones desde el procesador. Para ello se define una interfaz
+AXI4-Lite mediante la cual se pueden escribir y leer registros. Tanto para indicar
+al acelerador que habilite la recepción de datos como para indicar al procesador que
+el procesamiento ha finalizado.
+
+La IP empaquetada \texttt{hawk\_acc\_v1\_0} define estas interfaces. Esta IP
+es el módulo de nivel superior del acelerador 
+que se comunica directamente con otras IP del diseño.
+
+La figura~\ref{fig:hawk-acc-interfaces} muestra las tres interfaces
+externas de la IP del acelerador en Vivado.
+
+\begin{figure}[H]
+    \centering
+    \begingroup
+    \setlength{\unitlength}{0.001197\textwidth}
+    \linethickness{1pt}
+    \begin{picture}(543,313)
+        \put(0,0){\includegraphics[width=543\unitlength]{hawk-acc-interfaces.png}}
+        \color{violet}\put(100,173){\framebox(145,35){}}
+        \color{teal}\put(100,122){\framebox(165,35){}}
+        \color{orange!85!black}\put(298,147){\framebox(148,35){}}
+    \end{picture}
+    \endgroup
+    \par\smallskip
+    {\small
+    \textcolor{violet}{\textbf{S00\_AXI: AXI4-Lite, control y estado}}\par
+    \textcolor{teal}{\textbf{S00\_AXIS: AXI4-Stream, entrada de datos desde el DMA}}\par
+    \textcolor{orange!85!black}{\textbf{M00\_AXIS: AXI4-Stream, salida de datos hacia el DMA}}\par}
+    \caption{Interfaces externas de la IP del acelerador HAWK en Vivado.}
+    \label{fig:hawk-acc-interfaces}
+\end{figure}
+
+Las figuras~\ref{fig:fsm-axis-recepcion} y~\ref{fig:fsm-axis-transmision}
+muestran las máquinas de estados de las interfaces AXI4-Stream de entrada
+y salida, respectivamente. En los diagramas, $H$ representa la aceptación
+de una palabra de datos, que se produce cuando \texttt{TVALID} y
+\texttt{TREADY} están activos simultáneamente en un flanco ascendente
+del reloj.
+
+El reset activo bajo lleva ambas máquinas al estado \texttt{IDLE}.
+En recepción, \texttt{TREADY} se activa en \texttt{RECEIVE\_WORD}
+cuando la IP puede aceptar datos. En transmisión, las señales
+\texttt{TVALID}, \texttt{TDATA} y \texttt{TLAST} proceden directamente
+de la IP; la máquina de estados registra el inicio y el final del paquete.
+La aceptación de la última palabra genera un pulso de un ciclo en \texttt{eot}.
+
+La señal \texttt{sot} indica el inicio de una transferencia.
+Cuando la señal \texttt{TLAST} se activa, indica que el último dato se está
+enviando por el bus AXI. Si \texttt{TVALID} no está activo al mismo tiempo
+que \texttt{TREADY} el dato no es aceptado.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth,height=0.78\textheight,keepaspectratio]{fsm-axis-recepcion.pdf}
+    \caption{Máquina de estados de la interfaz de recepción \texttt{S00\_AXIS}.}
+    \label{fig:fsm-axis-recepcion}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth,height=0.78\textheight,keepaspectratio]{fsm-axis-transmision.pdf}
+    \caption{Máquina de estados de la interfaz de transmisión \texttt{M00\_AXIS}.}
+    \label{fig:fsm-axis-transmision}
+\end{figure}
+
+La interfaz AXI4-Lite permite configurar el acelerador y consultar su
+estado mediante registros de 32 bits. La tabla~\ref{tab:registros-axi-lite}
+recoge los registros funcionales y sus desplazamientos en bytes respecto
+a la dirección base de la IP.
+
+\begin{table}[H]
+    \centering
+    \caption{Registros funcionales de la interfaz AXI4-Lite del acelerador.}
+    \label{tab:registros-axi-lite}
+    \begingroup
+    \small
+    \renewcommand{\arraystretch}{1.15}
+    \begin{tabularx}{\textwidth}{@{}l l c X@{}}
+        \toprule
+        Dirección & Señales asociadas & Uso & Función \\
+        \midrule
+        \texttt{0x00} & \texttt{start\_slv} & W &
+        Escribir 1 en el bit 0 genera el pulso \texttt{start\_slv},
+        habilita la recepción y borra el estado de verificación anterior.
+        El registro vuelve automáticamente a cero. \\
+        \texttt{0x04} & \shortstack[l]{\texttt{done\_slv}\\\texttt{done\_mst}} & R &
+        Bit 0: \texttt{done\_slv}, fin de recepción.
+        Bit 1: \texttt{done\_mst}, fin de transmisión.
+        Reflejan pulsos, no indicadores persistentes. \\
+        \texttt{0x08} & \texttt{start\_mst} & R &
+        Bit 0: refleja la señal interna \texttt{start\_mst}.
+        No es una orden de inicio escrita por el procesador. \\
+        \texttt{0x0C} & \shortstack[l]{\texttt{verify\_done}\\\texttt{verify\_error}} & R &
+        Bit 1: resultado disponible. Bit 0: error de verificación.
+        Con el bit 1 activo, el bit 0 igual a 0 indica firma válida
+        y el valor 1 indica rechazo. Las señales se capturan en
+        el registro persistente \texttt{verify\_status}. \\
+        \texttt{0x10} & \texttt{mode} & R/W &
+        Bit 0: 0 selecciona firma y 1 selecciona verificación.
+        Tras el reset se selecciona firma. \\
+        \texttt{0x14} & \texttt{num\_samples} & R/W &
+        Admite 256, 512 y 1024; el valor inicial es 512.
+        Una escritura con otro valor conserva la configuración anterior. \\
+        \bottomrule
+    \end{tabularx}
+    \endgroup
+\end{table}
+
+El modo y el grado se configuran antes de habilitar la recepción de datos.
+El modo debe mantenerse durante toda la operación y el grado se captura
+al recibir \texttt{start\_slv}. El resultado de verificación permanece
+disponible hasta un nuevo inicio o el reset de AXI4-Lite.
+Los registros restantes, entre \texttt{0x18} y \texttt{0x7C},
+se dejan libres en caso de ser necesarios.
+
+De los tres procesos implementados en el SoC, dos tienen
+implementación parcial en lógica programable. Para determinar qué proceso
+se está ejecutando se utiliza el registro \texttt{mode}, que indica
+si se está generando una firma o si se está verificando.
+Este registro es relevante para establecer una sincronización
+con el procesador.
+
+El módulo \texttt{hawk\_acc} utiliza la señal \texttt{mode}
+para seleccionar la ruta de procesamiento. Con valor 0,
+dirige las transferencias al módulo \texttt{hawk\_sign};
+con valor 1, al módulo \texttt{hawk\_verify}.
+
+\subsection{Implementación de la generación de claves}
+
+La generación de las claves se implementa íntegramente en software,
+no es necesario comunicarse con la lógica programable mediante el DMA.
+La función \texttt{keygen} implementa las funciones necesarias para
+generar el par de claves y se reinicia en caso de no cumplir
+con las condiciones establecidas.
+
+El listado~\ref{lst:keygen} muestra un extracto simplificado de la función
+\texttt{keygen}. Se omiten las declaraciones de variables y se resumen
+mediante comentarios las conversiones, los cálculos polinómicos y el
+empaquetado de datos. Se conservan las principales llamadas y las
+condiciones de reinicio; el extracto no constituye código compilable.
+
+\lstinputlisting[
+    style=hawkcode,
+    language=C,
+    caption={Extracto simplificado de la función \texttt{keygen}.},
+    label={lst:keygen},
+    basicstyle=\ttfamily\footnotesize,
+    frame=single,
+    tabsize=4
+]{listados/keygen_extracto.c}
+
+El listado~\ref{lst:keygen} contiene las principales implementaciones
+del algoritmo. Se ha utilizado una etiqueta denominada \texttt{restart}
+para denotar el incumplimiento de algún requisito y por ende
+la generación de un nuevo candidato.
+
+\lstinputlisting[
+    style=hawkcode,
+    language=C,
+    caption={Extracto simplificado de la función \texttt{Rnd}.},
+    label={lst:rnd},
+    basicstyle=\ttfamily\footnotesize,
+    frame=single,
+    tabsize=4
+]{listados/Rnd_extracto.c}
+
+El listado~\ref{lst:rnd} muestra un extracto simplificado de la función
+\texttt{Rnd}. Se omiten includes y variables globales. 
+Se conservan las principales llamadas; el extracto no constituye código compilable.
+
+Para simplificar la implementación y permitir la reproducibilidad, se envían 32 bytes fijos
+por UART durante las pruebas. Para un uso criptográfico real, 
+se debe enviar una semilla procedente de una fuente criptográficamente segura. 
+En ambos casos, el procedimiento permite obtener las 
+claves privada y pública para firmar y verificar.
+
+\lstinputlisting[
+    style=hawkcode,
+    language=C,
+    caption={Extracto simplificado de la función \texttt{Regeneratefg}.},
+    label={lst:regen},
+    basicstyle=\ttfamily\footnotesize,
+    frame=single,
+    tabsize=4
+]{listados/regenerate_extracto.c}
+
+El listado~\ref{lst:regen} muestra un extracto simplificado de la función
+\texttt{Regeneratefg}. Se omiten includes y comentarios extensos. 
+Se conservan las principales llamadas; el extracto no constituye código compilable.
+
+Esta función busca generar los polinomios $f$ y $g$ a partir de la semilla \texttt{kgseed}.
+Para generar la secuencia de bits se utiliza \texttt{shake256x4}.
+Cada coeficiente se calcula sumando un grupo de
+$b=n/64$ bits y restando $b/2$.
+Este método permite generar los coeficientes a partir de una semilla reducida.
+Una misma semilla reconstruye siempre los mismos polinomios.
+
+A continuación, se determina si los polinomios $f$ y $g$ son
+invertibles en módulo 2. Para ello, se comprueba que la suma de
+los coeficientes de cada polinomio sea impar.
+Si alguno de los dos no es invertible, se descarta el candidato.
+
+Tras confirmar que los polinomios son invertibles,
+se calcula la norma cuadrática, esto es la suma de los cuadrados
+de los coeficientes de ambos polinomios. Este valor debe ser
+superior a la cota mínima $2n\sigma_{\mathrm{krec}}^2$ establecida
+por la especificación. En caso de no superar esta cota, se descarta el candidato.
+
+A continuación, se calculan los polinomios adjuntos mediante la función \texttt{reciprocal}.
+Se emplean para calcular $q_{00} = f f^{*} + g g^{*}$ mediante la multiplicación polinómica
+entre los polinomios originales y los polinomios adjuntos.
+
+Se comprueba que el polinomio sea invertible
+módulo $p_1$ y $p_2$, siendo ambos números primos fijos.
+Si alguna de las comprobaciones falla, se descarta el candidato.
+
+Después, se comprueba que el término constante del inverso del polinomio
+$q_{00}$ no supere la cota máxima $\beta_0$ establecida en
+la especificación para el grado $n$. Si se supera
+esta cota se descarta el candidato. Para realizar la comprobación
+se utiliza la función \texttt{hawk\_check\_q00\_beta}.
+
+A continuación, se resuelve la ecuación NTRU. Esto es obtener los
+polinomios $F$ y $G$ que resuelven la ecuación NTRU $fG-gF=1$.
+En un primer momento, se intentó implementar un resolutor recursivo, 
+dividiendo el grado $n$ entre 2 en cada nivel 
+y reconstruyendo la solución al regresar de la recursión.
+
+Sin embargo, esta implementación no fue posible por su complejidad.
+Por ello se optó por incluir una implementación de la biblioteca NTRUGen~\cite{ntrugen}
+mediante la función \texttt{towersolver}.
+
+Si el resolutor no obtiene valores de $F$ y $G$ válidos,
+se descarta el candidato y se reinicia el proceso. 
+A continuación, se comprueba si el valor absoluto de los coeficientes
+supera el límite fijado de 127. En caso de superarse, se descarta el candidato
+y se reinicia la generación.
+
+Mediante los nuevos polinomios obtenidos por la ecuación NTRU,
+se obtiene el polinomio $q_{01} = F f^{*} + G g^{*}$. Los polinomios
+adjuntos se habían calculado previamente para el cálculo de $q_{00}$.
+Para el cálculo de $q_{11} = F F^{*} + G G^{*}$, se necesita calcular
+los polinomios adjuntos de $F$ y $G$.
+
+A continuación, se comprueba que el valor absoluto de los
+coeficientes de $q_{11}$ con índice mayor que cero sea
+estrictamente menor que $2^{\mathrm{high}_{11}}$, según
+los parámetros de HAWK para el grado $n$. 
+Si algún coeficiente alcanza o supera este límite, 
+se descarta el candidato y se reinicia la generación.
+
+La clave pública se obtiene a partir de la función
+\texttt{EncodePublic} que transforma los polinomios $q_{00}$ y $q_{01}$
+en una secuencia de bits. Para reducir su tamaño se almacena la primera mitad de $q_{00}$.
+La segunda mitad puede reconstruirse a partir de la propiedad de autoadjunción.
+Posteriormente, se comprimen los coeficientes mediante Golomb-Rice. 
+
+Después, se añaden ceros hasta completar la longitud establecida para la clave pública 
+y se empaquetan los datos en bytes. Si no se satisfacen las condiciones
+de codificación, se descarta el candidato y se reinicia la generación de claves.
+
+A continuación, se calcula el hash de la clave pública mediante \texttt{shake256}.
+Previo a calcular la clave privada se empaquetan $F \bmod 2$ y $G \bmod 2$ en bytes.
+Para obtener la clave privada se realiza la siguiente concatenación:
+\[
+\mathrm{priv} = \mathrm{kgseed} \,\|\, (F \bmod 2)
+\,\|\, (G \bmod 2) \,\|\, \mathrm{hpub}
+\]
+
+\subsection{Implementación de la generación de firmas}
+
+Las tareas de la generación de firmas están repartidas entre
+el procesador y la lógica programable. Por ello, es necesario
+configurar el DMA, establecer una comunicación y coordinar
+la ejecución del acelerador y comprobar su finalización con el procesador.
+La función \texttt{hawk\_sign} coordina las tareas ejecutadas en el procesador 
+y las llamadas al acelerador. La librería \texttt{hawk\_fpga}
+incluye la configuración del DMA y la gestión de transferencias de datos.
+
+El listado~\ref{lst:hawk_sign} muestra un extracto simplificado de la función
+\texttt{hawk\_sign}. Se omiten las declaraciones de variables y se resumen
+mediante comentarios las conversiones, los cálculos polinómicos y el
+empaquetado de datos. Se conservan las principales llamadas y las
+condiciones de reinicio; el extracto no constituye código compilable.
+
+\lstinputlisting[
+    style=hawkcode,
+    language=C,
+    caption={Extracto simplificado de la función \texttt{hawk\_sign}.},
+    label={lst:hawk_sign},
+    basicstyle=\ttfamily\footnotesize,
+    frame=single,
+    tabsize=4
+]{listados/hawk_sign_extracto.c}
+
+La función \texttt{DecodePrivate} realiza la operación inversa a
+\texttt{EncodePrivate}. En lugar de concatenar la semilla, los polinomios
+binarios y el hash de la clave pública, los separa en variables independientes.
+Esta función separa y copia los campos, y comprueba que los punteros sean
+válidos y la longitud sea la esperada.
+
+Los polinomios $f$ y $g$ mediante la función
+\texttt{RegenerateFG}, mostrada en el listado~\ref{lst:regen},
+utilizando la semilla \texttt{kgseed} recuperada de la clave privada.
+
+El siguiente paso es generar el reto mediante diversos hash. Mediante uno
+de los hash mencionados se genera la variable salt. En esta sección del algoritmo,
+se añade la etiqueta \texttt{restart}. Al igual que en la generación de claves,
+indica el punto a partir del cual se debe regenerar la firma si se dan las condiciones
+establecidas.
+
+Los algoritmos mencionados previamente son realizados íntegramente en procesador.
+A continuación, se realiza el cálculo de $t_0$ y $t_1$ a partir de los
+polinomios generados. Para ello, es necesario enviar estos polinomios desde
+el procesador hacia la lógica programable.
+
+La figura~\ref{fig:hawk-sign-bloques} muestra el camino de datos
+del módulo VHDL \texttt{hawk\_sign} y las conexiones entre sus bloques.
+
+La figura~\ref{fig:fsm-hawk-sign} muestra el camino de control
+del módulo VHDL \texttt{hawk\_sign} y la propia FSM.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth,keepaspectratio]{hawk-sign-bloques.pdf}
+    \caption{Diagrama de bloques del módulo VHDL \texttt{hawk\_sign}.}
+    \label{fig:hawk-sign-bloques}
+\end{figure}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth,height=0.88\textheight,keepaspectratio]{fsm-hawk-sign.pdf}
+    \caption{Máquina de estados del módulo VHDL \texttt{hawk\_sign}.}
+    \label{fig:fsm-hawk-sign}
+\end{figure}
+
+Los datos recibidos en la figura~\ref{fig:hawk-sign-bloques} son almacenados en registros
+si se trata de polinomios binarios, o en memorias para los polinomios $f$, $g$, $x_0$ y $x_1$.
+Mediante las instancias \texttt{calculate\_t} se obtienen $t_0$ y $t_1$ en paralelo. 
+El camino de control coordina la transferencia de $t_0$ y $t_1$ a través de AXI4-Stream.
+
+Tras realizar las operaciones necesarias en el procesador, se calcula $w_1$,
+se comprueba su simetría y se obtiene $s_1$.
+Una vez obtenido $s_1$, se envía al procesador para codificar la firma.
+
+La FSM mostrada en la figura~\ref{fig:fsm-hawk-sign} está formada por tres elementos:
+
+\begin{enumerate}
+    \item Estados: Fase en la que se encuentra el sistema.
+    \item Condiciones: El sistema transiciona entre estados cuando se cumplen
+    las condiciones estipuladas. Condicionan el tiempo de ejecución de la FSM.
+    \item Acciones: Al cumplirse condiciones pueden ejecutarse acciones como habilitar
+    escrituras o lecturas.
+\end{enumerate}
+
+Los estados de la FSM se pueden agrupar en cuatro tipos:
+\begin{enumerate}
+    \item IDLE: Es el estado de espera inicial del sistema. Es el estado de recuperación
+    en caso de que se transicione a un estado inválido. Si desde cualquiera
+    de los estados se realiza un reset, transiciona a este estado. Además el último estado
+    transiciona a este estado.
+    \item Escritura: No siempre es posible procesar el dato al instante en el que
+    aparece mediante el bus de datos. Se pueden necesitar varios datos en un mismo
+    instante temporal. Para ello es necesario almacenar los datos hasta que puedan
+    procesarse. Existen dos tipos de datos que se escriben. Los polinomios
+    binarios se almacenan en registros, lo que simplifica la gestión de memorias.
+    Los polinomios no binarios $f$, $g$, $x_0$ y $x_1$ se almacenan en memoria interna
+    debido al mayor volumen de datos.
+    \item Lectura: En el estado \texttt{READ\_T} se leen los polinomios $t_0$ y $t_1$
+    almacenados en registros y se transmiten al procesador. El envío avanza cuando
+    el receptor está preparado y finaliza cuando acepta la última palabra.
+    \item Cálculo: Mediante señales de inicio, disponibilidad de resultados y fin
+    se coordina la ejecución de los módulos de cálculo. En el estado
+    \texttt{CALC\_S1} también se transmite el resultado al procesador.
+\end{enumerate}
+
+La figura~\ref{fig:calculate-t-bloques} muestra la organización interna
+ del módulo \texttt{calculate\_t}, utilizado para obtener $t_0$ y $t_1$.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth,keepaspectratio]{calculate-t-bloques.pdf}
+    \caption{Diagrama de bloques del módulo \texttt{calculate\_t}.}
+    \label{fig:calculate-t-bloques}
+\end{figure}
+
+El cálculo de $t_0$ y $t_1$ utiliza dos instancias en paralelo
+del módulo mostrado en la figura~\ref{fig:calculate-t-bloques}.
+Cada instancia contiene dos multiplicadores polinómicos módulo 2
+que trabajan en paralelo. Una vez obtenidos ambos resultados,
+se realiza una operación XOR y se almacena en un registro el polinomio binario generado. 
+La señal \texttt{done} indica a la FSM
+de \texttt{hawk\_sign} que el resultado está disponible.
+
+Tras recibir los polinomios $t_0$ y $t_1$ en el procesador, se ejecuta la función \texttt{SamplerSign}
+que calcula los polinomios $x_0$ y $x_1$.
+
+El listado~\ref{lst:sampler-sign-muestreo} muestra el fragmento que obtiene
+cada coeficiente mediante las tablas de muestreo, selecciona su paridad
+y aplica el signo. Se omiten la expansión de la semilla, los bucles externos
+y la extracción de los bits utilizados; el fragmento no es compilable
+de forma independiente.
+
+\lstinputlisting[
+    style=hawkcode,
+    language=C,
+    caption={Selección de magnitud, paridad y signo en \texttt{SamplerSign}.},
+    label={lst:sampler-sign-muestreo},
+    tabsize=4
+]{listados/sampler_sign_muestreo.c}
+
+El muestreo gaussiano discreto se realiza en tres partes:
+\begin{enumerate}
+    \item A partir de un valor pseudoaleatorio $c$ y los umbrales definidos
+    en las tablas \texttt{HAWK\_T0} y \texttt{HAWK\_T1}, se cuenta el número
+    de umbrales que superan dicho valor, almacenado en $v_0$ y $v_1$.
+    \item Cada bit de $t_0$ y $t_1$ determina la paridad del
+    coeficiente correspondiente de $x_0$ y $x_1$. Si el bit
+    es 0, se utiliza $2v_0$; si es 1, se utiliza $2v_1+1$.
+    \item Mediante un bit adicional pseudoaleatorio se define
+    si el resultado final es positivo o negativo, almacenado en $x_0$ y $x_1$.
+\end{enumerate}
+
+A continuación, se calcula la norma cuadrática del par $(x_0,x_1)$ para comprobar
+que el muestreo discreto gaussiano no supera el límite definido en la especificación.
+Si se supera la cota $8n\sigma_{\mathrm{verify}}^2$, 
+se reinicia la generación de la firma desde la etiqueta \texttt{restart}.
+
+Los polinomios $x_0$ y $x_1$ se envían al acelerador.
+El módulo \texttt{calculate\_w1} implementa el cálculo $w_1=fx_1-gx_0$
+utilizando los polinomios $f$ y $g$ generados previamente.
+
+La figura~\ref{fig:calculate-w1-bloques} muestra la organización interna
+del módulo \texttt{calculate\_w1}.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth,keepaspectratio]{calculate-w1-bloques.pdf}
+    \caption{Diagrama de bloques del módulo \texttt{calculate\_w1}.}
+    \label{fig:calculate-w1-bloques}
+\end{figure}
+
+El módulo \texttt{calculate\_w1} está formado por dos instancias
+\texttt{poly\_mul} en paralelo que calculan los productos parciales.
+Los multiplicadores generan internamente las direcciones de memoria
+de los correspondientes polinomios para los cálculos.
+
+Cuando ambos multiplicadores presentan los coeficientes correspondientes, se realiza su resta.
+Este valor resultante es almacenado mediante un registro. 
+La señal \texttt{done} indica que el coeficiente es válido y está disponible.
+
+La figura~\ref{fig:poly-mul-bloques} muestra el camino de datos y la unidad
+de control del módulo \texttt{poly\_mul}, utilizado para realizar los
+productos polinómicos.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth,keepaspectratio]{poly-mul-bloques.pdf}
+    \caption{Diagrama de bloques del módulo \texttt{poly\_mul}.}
+    \label{fig:poly-mul-bloques}
+\end{figure}
+
+El módulo \texttt{poly\_mul} realiza la multiplicación de dos polinomios
+en módulo $X^n+1$. En este módulo se generan las direcciones de memoria
+de los operandos. Estas señales se emplean en las memorias que almacenan los coeficientes
+para poder leer el dato.
+
+Tras la multiplicación de los coeficientes, un multiplexor
+selecciona el producto o su opuesto para implementar la
+reducción módulo $X^n+1$. Después, se acumulan los $n$ productos
+parciales hasta obtener un coeficiente del resultado.
+Este proceso se repite para todos los coeficientes.
+La arquitectura dispone de registros intermedios para reducir el camino crítico.
+La señal \texttt{done} se activa cuando el coeficiente calculado es válido.
+
+El módulo \texttt{sym\_break\_w1} comprueba el signo del primer coeficiente
+no nulo de $w_1$. La figura~\ref{fig:sym-break-w1-bloques} muestra
+su organización interna.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth,keepaspectratio]{sym-break-w1-bloques.pdf}
+    \caption{Diagrama de bloques del módulo \texttt{sym\_break\_w1}.}
+    \label{fig:sym-break-w1-bloques}
+\end{figure}
+
+El módulo \texttt{sym\_break\_w1} se implementa para romper
+la simetría de la firma y evitar obtener otra firma válida
+mediante un cambio de signo. Genera un bit que se utiliza
+en \texttt{calculate\_s1} para seleccionar entre conservar
+o invertir el signo de $w_1$.
+
+La figura~\ref{fig:calculate-s1-bloques} muestra la organización interna
+del módulo \texttt{calculate\_s1}, utilizado para calcular $s_1$.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth,keepaspectratio]{calculate-s1-bloques.pdf}
+    \caption{Diagrama de bloques del módulo \texttt{calculate\_s1}.}
+    \label{fig:calculate-s1-bloques}
+\end{figure}
+
+El módulo \texttt{calculate\_s1} obtiene el polinomio $s_1$ a partir
+de los polinomios $h_1$ y $w_1$ y el resultado de la ruptura de simetría.
+En función del resultado de la comprobación de simetría de $w_1$ se invertirá 
+o no el signo de cada uno de sus coeficientes. Por tanto, se pueden realizar dos operaciones:
+
+\[
+s_1 =
+\begin{cases}
+(h_1-w_1)/2, & \text{si } \texttt{sym\_break}=1,\\
+(h_1+w_1)/2, & \text{si } \texttt{sym\_break}=0.
+\end{cases}
+\]
+
+Posteriormente, se añade el coeficiente correspondiente
+del polinomio binario $h_1$ y se realiza un desplazamiento aritmético
+de un bit a la derecha para dividir entre 2, como se detalla en el algoritmo.
+El resultado se almacena en un registro y se presenta en la salida.
+
+Mediante la unidad de control, se generan las direcciones de lectura
+de los coeficientes. La señal \texttt{ready} indica que el coeficiente
+de salida es válido, mientras que \texttt{done} indica que se ha
+obtenido el último coeficiente.
+
+A continuación, se envía el polinomio calculado $s_1$ al procesador
+mediante el DMA de la misma forma que se enviaron $t_0$ y $t_1$.
+Esta transferencia se coordina mediante la FSM de \texttt{hawk\_sign}.
+
+Finalmente, la firma se obtiene mediante la función de procesador
+\texttt{EncodeSignature}. En primer lugar, se comprime el polinomio
+$s_1$ mediante la función \texttt{CompressGR}. Si la compresión falla o 
+el resultado supera el espacio disponible,
+se reinicia la generación de la firma desde la etiqueta \texttt{restart}.
+
+Si no falla, se completa la representación comprimida de $s_1$
+con ceros hasta ocupar el espacio disponible y se empaqueta en bytes.
+Para obtener la firma final, se concatena la variable \texttt{salt}
+generada previamente con esta representación.
+
+\subsection{Implementación de la verificación de firmas}
+
+Las tareas de la verificación de firmas están repartidas entre
+el procesador y la lógica programable. Por ello, es necesario
+configurar el DMA, establecer una comunicación y coordinar
+la ejecución del acelerador y comprobar su finalización con el procesador.
+La función \texttt{hawk\_verify} coordina las tareas ejecutadas en el procesador 
+y las llamadas al acelerador. La librería \texttt{hawk\_fpga}
+incluye la configuración del DMA y la gestión de transferencias de datos.
+
+El listado~\ref{lst:hawk_verify} muestra un extracto simplificado de la función
+\texttt{hawk\_verify}. Se omiten las declaraciones de variables y se resumen
+mediante comentarios las conversiones, los cálculos polinómicos y el
+empaquetado de datos. Se conservan las principales llamadas y las
+condiciones de rechazo y retorno; el extracto no constituye código compilable.
+
+\lstinputlisting[
+    style=hawkcode,
+    language=C,
+    caption={Extracto simplificado de la función \texttt{hawk\_verify}.},
+    label={lst:hawk_verify},
+    basicstyle=\ttfamily\footnotesize,
+    frame=single,
+    tabsize=4
+]{listados/hawk_verify_extracto.c}
+
+Mientras que para \texttt{hawk\_sign} se realizan diversas transferencias
+entre procesador y la lógica programable bidireccionalmente, en este caso
+solo se realiza una transferencia hacia la lógica programable y el resultado
+de la verificación se monitoriza mediante un registro interno que se lee
+por AXI4-Lite.
+
+La función \texttt{DecodeSignature} obtiene la variable \texttt{salt}
+y el polinomio $s_1$. Sus coeficientes se descomprimen mediante
+la función \texttt{DecompressGR}. Además, comprueba que la longitud
+de la firma sea válida y que los bits de relleno sean cero.
+
+Por otra parte, la función \texttt{DecodePublic} obtiene
+los polinomios $q_{00}$ y $q_{01}$ de la clave pública.
+Descomprime la primera mitad de $q_{00}$ debido a la
+propiedad de autoadjunción. 
+El resto de sus coeficientes se reconstruye aprovechando esta propiedad.
+A continuación, se descomprimen los coeficientes de $q_{01}$ 
+y se comprueba que los bits de relleno sean cero.
+
+En caso de que cualquiera de estas dos funciones devuelva
+un error, se rechaza la firma.
+
+A continuación, se calcula el hash de la clave pública y se concatena
+con el mensaje para aplicar de nuevo \texttt{SHAKE256}. El resultado
+se concatena con \texttt{salt} y se aplica \texttt{SHAKE256} para
+obtener los polinomios binarios $h_0$ y $h_1$.
+
+Después, el procesador reconstruye el polinomio
+$w_1$ a partir de los coeficientes de la firma y el polinomio $h_1$:
+\[
+w_1 = h_1 - 2s_1.
+\]
+
+Después, se envían los polinomios $h_0$, $q_{00}$, $q_{01}$
+y $w_1$ a la lógica programable mediante el DMA para continuar
+con las comprobaciones de la firma.
+
+La figura~\ref{fig:hawk-verify-bloques} muestra la organización interna
+del módulo VHDL \texttt{hawk\_verify}. La ejecución de sus bloques
+se coordina mediante la FSM mostrada en la figura~\ref{fig:fsm-hawk-verify}.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth,keepaspectratio]{hawk-verify-bloques.pdf}
+    \caption{Diagrama de bloques del módulo \texttt{hawk\_verify}.}
+    \label{fig:hawk-verify-bloques}
+\end{figure}
+
+El diagrama de bloques está formado por los siguientes elementos:
+\begin{enumerate}
+    \item Almacenamiento de datos entrantes: El polinomio binario $h_0$ se almacena
+    en un registro interno mientras que $q_{00}$, $q_{01}$ y $w_1$ se guardan
+    en memorias FIFO.
+    \item \texttt{rebuild\_s0}: Reconstruye $w_0$ y se almacena en una memoria FIFO.
+    \item \texttt{polyqnorm}: Dos instancias, una módulo $p_1$ y
+    otra módulo $p_2$, calculan los valores $r_1$ y $r_2$, respectivamente.
+    \item \texttt{sym\_break\_w1}: Este módulo comprueba el signo del primer
+    coeficiente no nulo de $w_1$.
+    \item Comprobaciones y errores: Se comprueban los valores obtenidos
+    y se procesan los errores para determinar si la firma es válida.
+\end{enumerate}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth,height=0.88\textheight,keepaspectratio]{fsm-hawk-verify.pdf}
+    \caption{Máquina de estados del módulo \texttt{hawk\_verify}.}
+    \label{fig:fsm-hawk-verify}
+\end{figure}
+
+Los estados de la FSM pueden agruparse en 5 tipos:
+\begin{enumerate}
+    \item Recepción de datos: Los datos entrantes por AXI4-Stream se almacenan
+    en registros y memorias FIFO.
+    \item Reconstrucción: Se leen los datos necesarios de las FIFO, se realiza el cálculo
+    \texttt{rebuild\_s0} y se entregan los resultados a \texttt{hawk\_verify}.
+    \item Cálculo de normas: Si no hay errores de reconstrucción, se realiza el cálculo
+    de las normas $r_1$ y $r_2$ en paralelo. Para ello, se leen los polinomios de las FIFO,
+    se ejecutan los cálculos y se envía el resultado.
+    \item Entrega del resultado: Se indica que el resultado de las
+    comprobaciones está disponible y se espera a su aceptación.
+    Si la reconstrucción falla, se pasa directamente a esta fase.
+    \item Reinicio interno: Una vez aceptado el resultado, se reinician
+    los bloques internos y se espera a que estén preparados antes
+    de volver al estado inicial.
+\end{enumerate}
+
+A continuación, se detalla la arquitectura interna de los módulos internos
+descritos comenzando por \texttt{rebuild\_s0}.
+
+La figura~\ref{fig:hawk-rebuild-s0} recoge el algoritmo \texttt{RebuildS0}
+de la especificación de HAWK~\cite{hawk-spec-2025}, que sirve como base
+para la implementación del módulo.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth,height=0.82\textheight,keepaspectratio]{hawk-rebuild-s0.pdf}
+    \caption{Algoritmo \texttt{RebuildS0} de la especificación de HAWK~\cite{hawk-spec-2025}.}
+    \label{fig:hawk-rebuild-s0}
+\end{figure}
+
+La figura~\ref{fig:rebuild-s0-bloques} muestra la organización interna
+del módulo \texttt{rebuild\_s0}. Su ejecución se coordina mediante
+la FSM de la figura~\ref{fig:fsm-rebuild-s0}, incluida en el
+anexo~\ref{anexo:fsm-internas}.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth,keepaspectratio]{rebuild-s0-bloques.pdf}
+    \caption{Diagrama de bloques del módulo \texttt{rebuild\_s0}.}
+    \label{fig:rebuild-s0-bloques}
+\end{figure}
+
+El módulo \texttt{rebuild\_s0} escala los coeficientes de los polinomios
+entrantes $q_{00}$, $q_{01}$ y $w_1$. Posteriormente, se realizan las FFT
+de los tres polinomios en paralelo. Las FFT resultantes se almacenan en BRAM
+internas. A continuación, se calculan los productos y divisiones necesarios
+para la reconstrucción.
+
+El polinomio reconstruido se almacena reutilizando la memoria
+de $q_{01}$ y se calcula su IFFT. Los coeficientes resultantes
+se almacenan en una FIFO hasta su procesamiento.
+Finalmente, se utilizan junto con $h_0$ para calcular el polinomio $w_0$.
+La unidad de control coordina las operaciones y los accesos
+a memoria, además de detectar las condiciones de error.
+
+El cálculo de $w_0$ se coordina mediante la FSM descrita en la figura~\ref{fig:fsm-rebuild-s0}.
+Los estados de la FSM se categorizan en 6 tipos:
+\begin{enumerate}
+    \item Escalado y FFT: Se reciben y escalan los coeficientes
+    de entrada. Se calculan las tres FFT en paralelo y se almacenan
+    sus resultados en las memorias BRAM.
+
+    \item Reconstrucción en el dominio de la frecuencia:
+    Se leen los datos de las BRAM y se realizan los productos,
+    las sumas y las divisiones de las partes real e imaginaria.
+    Los resultados se almacenan reutilizando la memoria de $q_{01}$.
+
+    \item Cálculo de la IFFT: Se leen los coeficientes reconstruidos
+    y se entregan a la IFFT. Sus resultados se almacenan en una FIFO.
+
+    \item Obtención de $w_0$: Se leen los datos de la FIFO y,
+    junto con los bits de $h_0$, se realiza el redondeo
+    y se generan los coeficientes de salida.
+
+    \item Estado final: Tras obtener el último coeficiente,
+    se activa la señal \texttt{done} y se vuelve al estado inicial.
+
+    \item Error: Si alguna comprobación falla, se interrumpe
+    el cálculo, se activan las señales \texttt{error} y \texttt{done}
+    y se vuelve al estado inicial.
+\end{enumerate}
+
+La figura~\ref{fig:fft-bloques} muestra la organización interna del
+módulo \texttt{fft}, utilizado en la reconstrucción. Su FSM completa
+se recoge en la figura~\ref{fig:fsm-fft} del anexo~\ref{anexo:fsm-internas}.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth,keepaspectratio]{fft-bloques.pdf}
+    \caption{Diagrama de bloques del módulo \texttt{fft}.}
+    \label{fig:fft-bloques}
+\end{figure}
+
+El módulo \texttt{fft} reproduce el algoritmo de mariposas. Mediante
+un multiplexor, se selecciona el dato entrante o 
+los resultados de las mariposas para escribir en la memoria de doble puerto.
+
+A continuación, se leen los datos de las direcciones de memoria en función
+de la mariposa a calcular, almacenados en los registros $x_1$ y $x_2$.
+Ambos registros disponen de parte real e imaginaria.
+El registro $x_2$ se multiplica por el factor de giro $\delta$,
+precalculado y almacenado en una memoria ROM.
+El resultado de las combinaciones lineales de los productos parciales 
+se almacena en los registros $T_{re}$ y $T_{im}$.
+
+Tras esta transformación, se realizan las combinaciones lineales entre
+$T_{re}$, $T_{im}$ y $x_1$, además de los desplazamientos aritméticos
+para obtener la mariposa. La mariposa final obtenida produce dos resultados que se escriben en la
+memoria inicial para realizar la siguiente mariposa. Una vez calculadas
+todas las mariposas, se escribe por el puerto \texttt{data\_out} coordinado
+con las señales de control \texttt{data\_out\_valid} y \texttt{done}.
+
+La figura~\ref{fig:ifft-bloques} muestra la organización interna del
+módulo \texttt{ifft}. Su FSM completa se recoge en la
+figura~\ref{fig:fsm-ifft} del anexo~\ref{anexo:fsm-internas}.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth,keepaspectratio]{ifft-bloques.pdf}
+    \caption{Diagrama de bloques del módulo \texttt{ifft}.}
+    \label{fig:ifft-bloques}
+\end{figure}
+
+El módulo \texttt{ifft} descrito en la figura~\ref{fig:ifft-bloques} emplea
+una arquitectura similar a la \texttt{fft}. 
+En este caso, las sumas y restas entre $x_1$ y $x_2$ se realizan
+antes de la multiplicación por el factor de giro conjugado,
+aplicando los desplazamientos aritméticos correspondientes.
+
+Las etapas se recorren en orden inverso a la \texttt{fft}. La gestión de memorias
+es similar, utilizando una memoria doble puerto para almacenar los datos entrantes
+y los resultados de las mariposas de las distintas etapas. Los resultados finales se transfieren
+secuencialmente para continuar con la reconstrucción de $w_0$.
+
+La figura~\ref{fig:polyqnorm-bloques} muestra la organización interna
+del módulo \texttt{polyqnorm}, utilizado para calcular la norma módulo
+$p_1$ o $p_2$. Su FSM completa se recoge en las
+figuras~\ref{fig:fsm-polyqnorm-1}, \ref{fig:fsm-polyqnorm-2}
+y~\ref{fig:fsm-polyqnorm-3} del anexo~\ref{anexo:fsm-internas}.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth,keepaspectratio]{polyqnorm-bloques.pdf}
+    \caption{Diagrama de bloques del módulo \texttt{polyqnorm}.}
+    \label{fig:polyqnorm-bloques}
+\end{figure}
+
+El módulo \texttt{polyqnorm} calcula, módulo un primo $p$,
+el valor $r$ utilizado para comprobar la norma cuadrática
+asociada a la clave pública $Q$. La división entre $n$
+se realiza posteriormente en \texttt{hawk\_verify}.
+
+El módulo \texttt{polyqnorm} realiza la transformación
+NTT a los polinomios $q_{00}$, $q_{01}$, $w_0$ y $w_1$.
+Los resultados se almacenan en memorias de doble puerto.
+
+En primer lugar, se realiza el inverso modular de cada
+valor de la NTT de $q_{00}$ basándose en el pequeño
+teorema de Fermat. Mediante este inverso, se calculan
+los valores intermedios $d$ y $e$, que se almacenan
+en las memorias doble puerto para utilizarse cuando
+corresponda.
+
+En segundo lugar, se leen los valores seleccionados
+de las NTT almacenadas en memoria para realizar los
+productos oportunos.
+
+Para finalizar, los términos calculados se suman y acumulan
+módulo $p$ hasta obtener el resultado $r$.
+La señal \texttt{data\_out\_valid} indica que
+el dato es válido mientras que la señal \texttt{done} indica
+que ha finalizado el cálculo de la norma. En caso de que exista
+un error en el algoritmo, se registra en la señal \texttt{error}
+y no se obtiene un resultado válido.
+
+La figura~\ref{fig:ntt-bloques} muestra la organización interna del
+módulo \texttt{ntt}, utilizado en \texttt{polyqnorm}. Su FSM completa
+se recoge en la figura~\ref{fig:fsm-ntt} del anexo~\ref{anexo:fsm-internas}.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth,keepaspectratio]{ntt-bloques.pdf}
+    \caption{Diagrama de bloques del módulo \texttt{ntt}.}
+    \label{fig:ntt-bloques}
+\end{figure}
+
+El módulo \texttt{ntt} emplea una arquitectura similar a la FFT, mediante mariposas.
+Sin embargo, opera con enteros módulo un primo $p$, sin utilizar números complejos.
+Al igual que la FFT, utiliza memorias doble puerto para almacenar datos y sincronizar
+las operaciones.
+
+El factor \texttt{gamma} está precalculado y almacenado en una
+memoria ROM. Los valores precalculados se han obtenido mediante
+scripts. Este factor se multiplica por $u_1$ y el producto
+se reduce módulo $p$, almacenando el resultado en \texttt{su1}.
+Después, se calculan la suma y la diferencia entre $u_0$
+y \texttt{su1}, ambas módulo $p$. Los resultados se escriben
+en la memoria interna. Este proceso se repite a lo largo
+de las distintas etapas.
+
+Tras finalizar todas las etapas, se leen los resultados
+secuencialmente y se presentan en \texttt{data\_out}.
+La señal \texttt{data\_out\_valid} indica que el dato es válido
+y \texttt{done} señala la finalización. La unidad de control
+genera las direcciones de memoria y coordina las operaciones.
+
+Para obtener el residuo en módulo $p$ en la NTT, se utiliza
+el módulo auxiliar \texttt{mod\_reducer} que recibe un entero
+sin signo y devuelve el residuo en módulo $p$, acotado entre
+$0$ y $p-1$.
+
+El proceso se realiza bit a bit, comenzando por el bit más significativo (MSB).
+En cada ciclo, se desplaza el resto parcial un bit a la izquierda
+y se incorpora el siguiente bit de entrada. Si el valor obtenido
+es mayor o igual que $p$, se resta $p$. El proceso finaliza
+tras haber procesado todos los bits.
+
+Mientras la señal \texttt{busy} esté activa, el cálculo sigue
+ejecutándose. El valor final del residuo se obtiene mediante \texttt{residue}
+sincronizado con la señal de control \texttt{done}.
+
+Para terminar la verificación de la firma es necesario realizar diversas comprobaciones:
+\begin{enumerate}
+    \item Los resultados $r_1$ y $r_2$ obtenidos de las instancias
+    \texttt{polyqnorm} deben ser iguales.
+    \item $r_1$ debe ser divisible por $n$. Como $n$ es una potencia
+    de dos, se comprueba que los $\log_2(n)$ bits menos significativos
+    de $r_1$ sean cero. La división se realiza mediante
+    un desplazamiento a la derecha.
+\end{enumerate}
+
+A continuación, se comprueba que la norma no supera la cota máxima:
+\[
+\frac{r_1}{n} \leq 8n\sigma_{\mathrm{verify}}^2.
+\]
+
+Las comprobaciones previamente mencionadas junto a los errores de reconstrucción,
+los errores de \texttt{polyqnorm} y la comprobación de simetría de $w_1$ determinan
+la validez de la firma. En caso de que cualquiera de estas comprobaciones falle,
+la firma se considera inválida.
+
+Este resultado se almacena en un registro interno de la lógica programable. Este
+registro es accesible al procesador mediante AXI4-Lite. Con esta verificación,
+finaliza la implementación funcional del acelerador.
