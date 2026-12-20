@@ -2,10 +2,85 @@
 \label{ch:introduction}
 
 \section{Motivación y contexto}
-\pendiente{Situar la verificación de firmas poscuánticas y la motivación para su aceleración en FPGA.}
+Las firmas digitales permiten comprobar la autenticidad y la
+integridad de los datos. En un sistema embebido, por ejemplo,
+se puede verificar la firma de una actualización de firmware
+antes de instalarla~\cite{nist-sp-800-193}. Los avances en
+computación cuántica han motivado el desarrollo de nuevos
+esquemas de firma diseñados para resistir ataques tanto clásicos
+como cuánticos~\cite{nist-pqc-introduccion}.
+
+En este trabajo se estudia la implementación de HAWK, un esquema
+de firma poscuántica que realiza operaciones con polinomios
+durante la firma y la verificación~\cite{hawk-spec-2025}.
+En un sistema que integra un procesador y una FPGA, parte de
+estas operaciones se puede trasladar a la lógica programable.
+El procesador se encarga de preparar los datos y controlar el
+acelerador, mientras que la FPGA ejecuta las operaciones que
+se le asignan.
+
+El tiempo total de verificación incluye tanto el cálculo como
+la preparación y la transferencia de los datos. Por ello, en
+este trabajo se mide el tiempo de la operación completa en la
+PYNQ-Z2 y se analiza cuántos recursos de la FPGA requiere el
+diseño.
 
 \section{Objetivos y alcance}
-\pendiente{Definir los objetivos verificables, los parámetros HAWK tratados y los límites del trabajo.}
+El objetivo de este trabajo es diseñar, implementar y validar
+un acelerador hardware para el esquema de firma HAWK en la placa
+PYNQ-Z2. El trabajo se centra en reducir el tiempo de verificación
+de firmas mediante la ejecución de operaciones polinómicas en
+la lógica programable.
+
+Para alcanzar este objetivo, se plantean los siguientes objetivos
+específicos.
+
+\begin{itemize}
+    \item Definir qué operaciones se ejecutan en el procesador y
+    cuáles se trasladan a la lógica programable.
+
+    \item Diseñar los módulos hardware e integrarlos con el
+    procesador mediante interfaces AXI y transferencias DMA.
+
+    \item Comprobar el funcionamiento del sistema mediante
+    simulaciones RTL y pruebas en placa para las tres
+    configuraciones de HAWK.
+
+    \item Medir los tiempos de firma y verificación en placa,
+    compararlos con los valores publicados para la implementación
+    software en Cortex-M4 y analizar los recursos utilizados por
+    el diseño en la FPGA.
+\end{itemize}
+
+El trabajo abarca las configuraciones HAWK-256, HAWK-512 y
+HAWK-1024, definidas en la versión 1.1 de la
+especificación~\cite{hawk-spec-2025}. La generación de claves
+se ejecuta en el procesador. En la firma y la verificación,
+el procesador prepara los datos y la lógica programable ejecuta
+las operaciones polinómicas seleccionadas.
 
 \section{Organización de la memoria}
-\pendiente{Describir brevemente el contenido de los capítulos.}
+En el capítulo~\ref{ch:background} se presenta el marco teórico
+y el estado del arte. Se describe el esquema de firma HAWK,
+las operaciones aritméticas en las que se basa y el uso de
+las FPGA para la aceleración hardware.
+
+En el capítulo~\ref{ch:methodology} se explican el flujo de
+desarrollo, las herramientas empleadas y la estrategia de
+verificación. A continuación, en el capítulo~\ref{ch:design}
+se describe la arquitectura del acelerador y el reparto de
+las operaciones entre el procesador y la lógica programable.
+
+En el capítulo~\ref{ch:results} se recogen las pruebas de
+funcionamiento y los resultados obtenidos en la PYNQ-Z2.
+Se analizan la utilización de recursos, el comportamiento
+temporal y la potencia estimada. En el
+capítulo~\ref{ch:conclusions} se presentan las conclusiones
+y las líneas de trabajo futuras.
+
+Por último, el capítulo~\ref{ch:planning} recoge la
+planificación temporal y el presupuesto, y el
+capítulo~\ref{ch:ethics} trata los aspectos éticos, legales
+y de sostenibilidad. Los apéndices incluyen la evaluación
+de aceleradores criptográficos y los diagramas de las
+máquinas de estados internas.
