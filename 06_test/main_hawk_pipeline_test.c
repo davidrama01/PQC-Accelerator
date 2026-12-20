@@ -40,6 +40,9 @@ int Rnd(uint8_t *out, size_t num_bits)
     return 0;
 }
 
+/* The mathematical backend performs no DMA or PL work. */
+void HawkFpgaSetTiming(HawkFpgaTiming *timing) { (void)timing; }
+
 int xil_printf(const char *format, ...)
 {
 #ifdef HAWK_HELLOWORLD_TEST

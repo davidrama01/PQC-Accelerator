@@ -1,8 +1,97 @@
 \chapter*{Resumen}
 \addcontentsline{toc}{chapter}{Resumen}
 \markboth{Resumen}{Resumen}
-\pendiente{Redactar el contexto, el objetivo, el método y los principales resultados cuantitativos cuando estén documentados.}
-\vspace{0.5cm}
-\noindent\textbf{Palabras clave:} HAWK, FPGA, criptografía poscuántica, aceleración hardware, verificación de firmas.
-\par\medskip
-\noindent\textbf{Códigos UNESCO:} [Completar si lo exige el centro].
+Las firmas digitales permiten comprobar la autenticidad y la
+integridad de los datos. En un sistema embebido se pueden utilizar,
+por ejemplo, para verificar una actualización de firmware antes de
+instalarla. Los avances en computación cuántica han motivado el
+desarrollo de esquemas de firma diseñados para resistir ataques tanto
+clásicos como cuánticos. En este trabajo se ha utilizado HAWK, un
+esquema de firma poscuántica que realiza operaciones con polinomios
+durante la generación y la verificación de firmas.
+
+El objetivo principal del trabajo ha sido diseñar, implementar y
+validar un acelerador hardware para la verificación de firmas HAWK.
+También se han acelerado algunas operaciones de la generación de
+firmas. Se han considerado las tres configuraciones de la versión
+1.1 de la especificación, HAWK-256, HAWK-512 y HAWK-1024, que
+trabajan con polinomios de distinto número de coeficientes. Para
+evaluar el diseño se han medido los tiempos de ejecución en placa
+y se ha analizado la utilización de recursos de la FPGA.
+
+La implementación se ha realizado en la placa PYNQ-Z2, que dispone
+de un sistema en chip de la familia Zynq-7000. Este sistema integra
+un procesador ARM y lógica programable. El procesador ejecuta la
+generación de claves, prepara los datos de las operaciones y controla
+el acelerador. La lógica programable realiza las operaciones
+polinómicas seleccionadas. Durante la verificación, el acelerador
+reconstruye una parte de la firma que se omite en su forma codificada
+y realiza las operaciones necesarias para calcular la norma que se
+compara con el límite de aceptación. Durante la firma, el procesador
+y el acelerador intervienen en distintas etapas del cálculo.
+
+Para comunicar el procesador con la lógica programable se han
+utilizado interfaces AXI. El procesador configura la operación y
+consulta su estado mediante registros de control. Las transferencias
+de los polinomios se realizan mediante un controlador DMA, que
+mueve bloques de datos entre la memoria del sistema y el acelerador.
+De esta manera, el procesador puede iniciar una operación indicando
+la configuración de HAWK y las direcciones de memoria de los datos
+que se deben transferir.
+
+El primer paso del desarrollo ha sido comprobar el funcionamiento
+de las interfaces mediante un módulo sencillo en la lógica
+programable. A continuación, se han diseñado en VHDL los módulos
+necesarios para la firma y la verificación y se han integrado en
+el acelerador. Entre las operaciones implementadas se encuentran
+la multiplicación polinómica, la transformada rápida de Fourier
+y la transformada teórica de números. Se ha utilizado Vivado
+para la simulación, la síntesis y la implementación del diseño
+hardware, y Vitis para desarrollar el programa que se ejecuta en
+el procesador.
+
+La validación se ha realizado mediante simulaciones RTL de los
+módulos individuales y del sistema, seguidas de pruebas en la
+PYNQ-Z2. En estas últimas se han comprobado las tres configuraciones
+de HAWK. Además de verificar firmas válidas, se han realizado
+pruebas con modificaciones en el mensaje, la firma y la clave
+pública para comprobar que el sistema rechaza las entradas
+alteradas. En total, se han superado 39 comprobaciones en placa.
+
+Para evaluar el rendimiento se han realizado cinco repeticiones
+por operación y configuración, y se ha utilizado la mediana de
+los tiempos obtenidos. La medida del tiempo total incluye la
+preparación de los datos, las transferencias y la espera hasta
+que el acelerador termina. En la verificación, las medianas
+han sido de 14,49, 28,91 y 58,90~ms para HAWK-256, HAWK-512 y
+HAWK-1024, respectivamente. Estos valores son aproximadamente
+la mitad de los tiempos medios publicados para la implementación
+software en un Cortex-M4 a 24~MHz~\cite{hawk-spec-2025}.
+
+En la generación de firmas, el tiempo en placa ha sido similar
+al publicado para HAWK-256 y mayor para HAWK-512 y HAWK-1024.
+En las tres configuraciones, más del 97\,\% del tiempo de firma
+en placa se ha atribuido a las tareas ejecutadas en el
+procesador. Este resultado permite identificar en qué parte de
+la implementación conviene centrar las mejoras del tiempo de
+firma.
+
+Tras el enrutado, se ha comprobado que el diseño cumple las
+restricciones de temporización para una frecuencia de 100~MHz
+en la lógica programable. Los recursos con mayor ocupación
+han sido las LUT y los bloques DSP, con un 73,42\,\% y un
+69,09\,\%, respectivamente. La potencia dinámica de la instancia
+del acelerador se ha estimado en 0,392~W mediante el informe de
+Vivado. En conjunto, las pruebas muestran que el acelerador
+verifica firmas en las tres configuraciones y que el tiempo de
+verificación medido en placa es inferior al de la implementación
+software utilizada como referencia.
+
+\medskip
+\noindent\textbf{Palabras clave}\quad
+HAWK, FPGA, criptografía poscuántica, aceleración hardware,
+verificación de firmas.
+
+\medskip
+\noindent\textbf{Códigos UNESCO}\quad
+3304.06 Arquitectura de ordenadores y 3304.16 Diseño lógico.

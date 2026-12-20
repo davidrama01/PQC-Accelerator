@@ -94,7 +94,7 @@ end process; end;
 work=Path(tempfile.mkdtemp(prefix='hawk-poly-pipeline-'));print(work,flush=True)
 (work/'tb.vhd').write_text(source)
 def run(tool,*args): subprocess.run([str(BIN/(tool+'.bat')),*map(str,args)],cwd=work,check=True)
-run('xvhdl','--2008',*[ROOT/'03_design'/f'{name}.vhd' for name in ('hawk_pkg','poly_mul','calculate_w1')],work/'tb.vhd')
+run('xvhdl','--2008',*[ROOT/'03_implementation'/f'{name}.vhd' for name in ('hawk_pkg','poly_mul','calculate_w1')],work/'tb.vhd')
 run('xelab','work.poly_pipeline_tb','-s','poly_pipeline')
 (work/'run.tcl').write_text('run 100 ms\nquit\n')
 run('xsim','poly_pipeline','-tclbatch','run.tcl')
