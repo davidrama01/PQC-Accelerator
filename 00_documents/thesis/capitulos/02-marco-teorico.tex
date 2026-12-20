@@ -1,0 +1,604 @@
+\chapter{Marco teórico y estado del arte}
+\label{ch:background}
+
+\section{Criptografía poscuántica y firmas digitales}
+Mediante una firma digital se puede comprobar la integridad de un
+mensaje y autenticar a su firmante. Para ello, el receptor verifica
+la firma utilizando la clave pública asociada al firmante. De esta
+manera, se puede comprobar si el mensaje ha sido modificado después
+de la firma~\cite{nist-fips-186-5}. Este proceso se emplea, por ejemplo,
+en las actualizaciones de firmware. Antes de instalar la actualización,
+el dispositivo verifica su firma para comprobar su origen y su
+integridad~\cite{nist-sp-800-193}.
+
+Para llevar a cabo este proceso, un esquema de firma digital se
+divide en tres operaciones~\cite{nist-fips-186-5}.
+
+\begin{itemize}
+    \item \textbf{Generación de claves.} Se genera un par de claves
+    formado por una clave privada, que conserva el firmante, y una
+    clave pública, que se facilita a quien deba verificar la firma.
+
+    \item \textbf{Firma.} A partir del mensaje y de la clave privada,
+    se genera la firma digital. Esta se envía o almacena junto con
+    el mensaje.
+
+    \item \textbf{Verificación.} Se emplean el mensaje, la firma y
+    la clave pública para determinar si la firma es válida.
+\end{itemize}
+
+Los avances en computación cuántica han motivado el estudio de
+nuevos esquemas de firma digital. Un ordenador cuántico con
+capacidad suficiente podría comprometer algunos de los esquemas
+de clave pública utilizados en la actualidad. En este contexto
+surge la criptografía poscuántica, cuyo objetivo es desarrollar
+algoritmos que puedan ejecutarse en ordenadores convencionales y
+que estén diseñados para resistir ataques tanto clásicos como
+cuánticos~\cite{nist-pqc-introduccion}.
+
+Dentro del proceso de normalización de la criptografía
+poscuántica, el NIST publicó los estándares de firma digital
+ML-DSA y SLH-DSA~\cite{nist-fips-204,nist-fips-205}.
+En este trabajo se estudia la implementación de HAWK a partir
+de la versión 1.1 de su especificación~\cite{hawk-spec-2025}.
+En el siguiente apartado se describen las variantes del esquema
+y las operaciones de generación de claves, firma y verificación.
+
+\section{Esquema de firma HAWK}
+HAWK es un esquema de firma digital propuesto en el contexto de la
+criptografía poscuántica. Para implementar las operaciones de generación
+de claves, firma y verificación se ha partido de la versión 1.1 de la
+especificación~\cite{hawk-spec-2025}.
+Este esquema se presentó al proceso de normalización de firmas digitales
+adicionales del NIST. En julio de 2026, sus autores retiraron la
+propuesta~\cite{hawk-retirada}.
+En este proyecto se ha implementado el esquema en la PYNQ-Z2. Una vez
+comprobado su funcionamiento en placa, se han medido los tiempos de
+ejecución de las tres operaciones.
+
+La especificación de HAWK define tres conjuntos de parámetros,
+denominados HAWK-256, HAWK-512 y HAWK-1024. El número que acompaña
+al nombre de cada variante corresponde al grado \(n\) del polinomio
+que define el anillo de trabajo. Los polinomios con los que se
+realizan las operaciones tienen grado inferior a \(n\), por lo que
+se pueden representar mediante un vector de \(n\) coeficientes.
+Así, al cambiar de configuración también cambia la longitud de los
+vectores que se procesan~\cite{hawk-spec-2025}.
+
+Cada conjunto de parámetros fija, además, el tamaño de las claves
+y de la firma una vez codificadas. En la tabla~\ref{tab:parametros-hawk}
+se recogen estos tamaños para las tres configuraciones.
+
+\begin{table}[htbp]
+    \centering
+    \caption{Tamaño de las claves y de la firma para cada conjunto
+    de parámetros de HAWK~\cite{hawk-spec-2025}.}
+    \label{tab:parametros-hawk}
+    \begin{tabular}{lrrrr}
+        \toprule
+        Variante & \(n\) & Clave privada (B) & Clave pública (B) & Firma (B) \\
+        \midrule
+        HAWK-256  & 256   &  96 &  450 &  249 \\
+        HAWK-512  & 512   & 184 & 1024 &  555 \\
+        HAWK-1024 & 1024  & 360 & 2440 & 1221 \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+Para implementar las tres configuraciones se han dimensionado las
+memorias del acelerador para el caso de mayor tamaño. Durante la
+ejecución, el procesador indica el valor de \(n\) que corresponde a
+la variante seleccionada. De esta manera, se puede utilizar el
+mismo diseño para comprobar el funcionamiento del acelerador y
+medir cómo varía el tiempo de ejecución con el número de coeficientes.
+
+\subsection{Generación de claves}
+
+En primer lugar, se genera el par de claves correspondiente a la
+configuración seleccionada. A partir de una semilla aleatoria se
+generan los polinomios necesarios para construir la clave privada y
+se calculan los valores que forman la clave pública. Una vez obtenidas,
+ambas claves se codifican según el formato definido en la
+especificación~\cite{hawk-spec-2025}.
+
+En este proyecto, la generación de claves se realiza íntegramente en
+el procesador. La clave privada se utiliza posteriormente para firmar
+el mensaje y la clave pública se emplea durante la verificación.
+
+\subsection{Generación de firmas}
+
+Para realizar la firma se emplean el mensaje y la clave privada
+obtenida en la operación anterior. Durante el proceso se genera un
+valor aleatorio, denominado \textit{salt}, que se utiliza junto con
+el mensaje para obtener los datos de entrada de la operación. A
+partir de estos datos se calcula el polinomio \(s_1\). Una vez
+obtenido, se codifica junto con el \textit{salt} para generar la
+firma que se entrega al verificador~\cite{hawk-spec-2025}.
+
+En este proyecto, el procesador prepara los datos y realiza la
+codificación de la firma. Las operaciones polinómicas que se han
+acelerado se ejecutan en la lógica programable. El reparto de estas
+operaciones se describe en el capítulo~\ref{ch:design}.
+
+\subsection{Verificación de firmas}
+
+Para verificar una firma se emplean el mensaje, la firma recibida
+y la clave pública. En primer lugar, se decodifican la clave pública
+y la firma. De la firma se obtienen el \textit{salt} y el polinomio
+\(s_1\). A partir del mensaje, la clave pública y el \textit{salt}
+se calculan los valores necesarios para la comprobación. Durante
+este proceso se reconstruye el polinomio \(s_0\), que no se incluye
+en la firma codificada. Por último, se comprueba que se cumplen
+las condiciones de aceptación establecidas en la
+especificación~\cite{hawk-spec-2025}.
+
+En este proyecto, el procesador realiza la decodificación y prepara
+los datos que se envían a la lógica programable. El acelerador se
+encarga de reconstruir \(s_0\) y de realizar las comprobaciones
+polinómicas, entre ellas la comprobación de la norma. A partir de
+estas comprobaciones, el procesador determina si la firma se acepta
+o se rechaza. La implementación de este proceso se describe en el
+capítulo~\ref{ch:design}.
+
+\section{Aritmética y transformadas}
+\subsection{Convención matemática}
+En HAWK, un vector de $n$ componentes se puede representar mediante
+un polinomio de grado menor que $n$. Cada componente del vector
+se corresponde con un coeficiente del polinomio. De esta forma,
+un vector de $2n$ componentes se puede representar mediante dos
+polinomios~\cite{hawk-spec-2025}.
+
+Esta representación también se aplica a las matrices que se
+utilizan en el esquema. Las columnas de cada bloque se obtienen
+desplazando los coeficientes de un mismo polinomio y cambiando
+el signo del coeficiente que vuelve a la primera posición. Por
+tanto, cada bloque se puede describir mediante un solo polinomio.
+Así, multiplicar uno de estos bloques por un vector equivale a
+multiplicar dos polinomios módulo $X^n+1$~\cite{hawk-spec-2025}.
+
+Esta operación aparece durante la verificación de la firma.
+En esta etapa, se calcula un vector a partir del mensaje y de
+la firma y se comprueba que su norma, calculada a partir de
+los polinomios de la clave pública, no supera un límite.
+Para calcular esta norma se realizan productos de
+polinomios~\cite{hawk-spec-2025}.
+Al reducir cada producto módulo $X^n+1$, un término de grado
+$n+k$ pasa a ser un término de grado $k$ con el signo cambiado.
+Esta operación se conoce como multiplicación
+negacíclica~\cite{satriawan2024ntt}.
+
+Por ejemplo, si $n=4$, el producto ordinario es
+\[
+    (1+2X)(1+X^3)=1+2X+X^3+2X^4.
+\]
+Como $X^4$ equivale a $-1$, el término $2X^4$ se convierte en
+$-2$. Al sumarlo con el término constante, el resultado es
+$-1+2X+X^3$.
+
+En general, si $p_k$ es el coeficiente de $X^k$ antes de reducir
+el producto, el coeficiente $c_k$ después de la reducción se
+obtiene mediante
+\[
+    c_k = p_k - p_{n+k}, \qquad k=0,\ldots,n-1.
+\]
+Si en el producto no aparece un término, su coeficiente se toma
+como cero. En el ejemplo anterior, el término constante se
+obtiene como $c_0=p_0-p_4=1-2=-1$.
+
+\subsection{Transformada rápida de Fourier}
+
+En el ejemplo anterior, para multiplicar los polinomios se
+multiplica cada término de uno por cada término del otro y
+después se agrupan los términos del mismo grado. Otra forma
+de obtener el resultado consiste en evaluar ambos polinomios
+en los mismos puntos. Si se conoce el valor de cada polinomio
+en un punto, el valor del producto en ese punto se obtiene
+con una sola multiplicación. Una vez calculados los valores
+del producto, se pueden recuperar sus coeficientes mediante
+la transformada inversa~\cite{mit-fft-2015}.
+
+La ventaja de la transformada rápida de Fourier (\textit{Fast
+Fourier Transform}, FFT) es que permite calcular esas
+evaluaciones de forma conjunta. Al elegir adecuadamente los
+puntos, el producto mediante la FFT y su transformada inversa
+requiere del orden de $n\log n$ operaciones, frente a las
+$n^2$ del cálculo directo para dos polinomios con $n$
+coeficientes~\cite{mit-fft-2015}.
+
+En HAWK se utilizan las raíces complejas de $X^n+1$ como
+puntos de evaluación. Durante la verificación, se emplea
+esta representación para reconstruir el polinomio $s_0$.
+En ese cálculo se combina un producto con una división de
+polinomios. En cada raíz $\zeta$, esta parte del cálculo se
+reduce a multiplicar y dividir los valores correspondientes
+\[
+    \frac{q_{01}(\zeta)\,w_1(\zeta)}{q_{00}(\zeta)},
+\]
+donde $q_{00}$ y $q_{01}$ proceden de la clave pública y
+$w_1$ se obtiene a partir de los datos del mensaje y la
+firma. Después se aplica la transformada inversa para volver
+a trabajar con coeficientes y completar la reconstrucción
+de $s_0$~\cite{hawk-spec-2025}.
+
+\subsection{Transformada teórica de números}
+
+La transformada teórica de números (\textit{Number Theoretic
+Transform}, NTT) utiliza la misma idea que se ha descrito para
+la FFT. Cada polinomio se representa mediante sus valores en
+varios puntos. En este caso, los puntos son raíces de $X^n+1$
+módulo un número primo $p$. Para que $X^n+1$ tenga $n$ raíces
+distintas módulo $p$, se elige un primo $p$ tal que $p-1$ sea
+múltiplo de $2n$~\cite[apdo.~4.1.1]{hawk-spec-2025}.
+Las evaluaciones y las operaciones
+entre ellas se realizan con enteros módulo $p$, por lo que
+no se necesitan aproximaciones ni redondeos~\cite{satriawan2024ntt}.
+
+Si $c(X)$ es el producto de $a(X)$ y $b(X)$ reducido módulo
+$X^n+1$ y módulo $p$, en cada raíz $r$ se cumple que
+\[
+    c(r) \equiv a(r)b(r) \pmod{p}.
+\]
+Por tanto, una vez calculados los valores de los dos
+polinomios, basta con una multiplicación modular por cada
+raíz para obtener los valores del producto. Si se necesitan
+sus coeficientes, se puede aplicar la transformada
+inversa~\cite[apdo.~3.3]{satriawan2024ntt}.
+
+Se pueden utilizar los mismos polinomios del ejemplo anterior,
+$a(X)=1+2X$ y $b(X)=1+X^3$. Si se toma $p=17$, el número $2$
+es una raíz de $X^4+1$ módulo $17$, ya que $2^4+1=17$.
+En ese punto, los polinomios toman los valores $a(2)=5$ y
+$b(2)=9$. Al multiplicarlos se obtiene
+\[
+    c(2) \equiv 5\cdot 9 \equiv 11 \pmod{17}.
+\]
+Se obtiene el mismo valor al evaluar en $2$ el polinomio
+reducido del ejemplo anterior, $c(X)=-1+2X+X^3$.
+
+En HAWK, una vez reconstruido $s_0$, se calcula la norma
+que se compara con el límite de aceptación de la firma.
+Para calcularla se realizan productos y divisiones entre
+los polinomios de la clave pública y los obtenidos durante
+la verificación. La NTT permite hacer estas operaciones
+punto a punto con aritmética modular. El cálculo se realiza
+para dos primos, y el verificador comprueba que ambos
+resultados coinciden antes de comparar la norma con el
+límite~\cite[algoritmos~19 y~20]{hawk-spec-2025}.
+
+\section{FPGA y aceleración hardware}
+\label{sec:fpga-aceleracion}
+
+\subsection{Sistemas en chip}
+
+Los sistemas en chip o SoC (\textit{System on Chip}) integran en un
+mismo circuito las funcionalidades necesarias para una aplicación.
+Los bloques que pueden integrar un SoC son los siguientes.
+
+\begin{itemize}
+    \item \textbf{Procesador.} Se encarga de ejecutar un conjunto de
+    instrucciones en software para realizar operaciones como leer y
+    escribir en memoria o configurar periféricos.
+    \item \textbf{Memoria.} Almacena las instrucciones y los datos
+    que utiliza el procesador o que se transfieren a un periférico.
+    \item \textbf{Interconexión.} Establece la comunicación entre las
+    distintas partes que integran un SoC. En este proyecto se ha
+    empleado el protocolo AXI.
+    \item \textbf{Periféricos.} Para comunicarse con el exterior o con
+    otros componentes se incorporan puertos de entrada y salida e
+    interfaces como UART. El SoC también puede integrar temporizadores.
+\end{itemize}
+
+En este proyecto se utiliza un SoC de la familia Zynq-7000 que integra
+también lógica programable. El sistema de procesamiento (PS) contiene
+el procesador, los controladores de memoria y los periféricos. La
+lógica programable (PL) dispone de recursos como LUT, FF, BRAM y DSP
+que permiten diseñar circuitos para aplicaciones concretas. La
+comunicación entre el PS y la PL se realiza mediante interfaces
+AXI~\cite{amd-zynq-ds190}.
+
+\subsection{FPGA}
+
+A finales del siglo XX, los procesadores constituían una solución
+habitual para el procesado de datos mediante circuitos integrados,
+gracias a su arquitectura compacta y a la rapidez en la ejecución
+de instrucciones. Las aplicaciones que demandaban procesamiento
+paralelo o una alta capacidad de respuesta en tiempo real impulsaron
+el desarrollo de arquitecturas orientadas a implementar algoritmos
+directamente en hardware.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.47\linewidth]{arquitectura-microcontrolador.jpg}
+    \caption[Arquitectura de un microcontrolador]{Arquitectura
+    básica de un microcontrolador~\cite{keim-fpga}.}
+    \label{fig:arquitectura-microcontrolador}
+\end{figure}
+
+En la figura~\ref{fig:arquitectura-microcontrolador} se muestra un
+diagrama básico de la arquitectura de un microcontrolador, formado
+por un procesador, memoria y periféricos. Estos sistemas se utilizan
+por su flexibilidad y bajo coste, y su funcionamiento se define
+mediante el software que ejecuta el procesador. Para implementar
+una función mediante un circuito dedicado se puede recurrir a un
+ASIC (\textit{Application-Specific Integrated Circuit}).
+
+Las ASIC son circuitos integrados diseñados para una aplicación
+específica. Permiten procesar datos en paralelo y ajustar los
+recursos del circuito a las operaciones previstas. Su estructura
+queda fijada durante la fabricación. En este contexto surgen las
+FPGA (\textit{Field-Programmable Gate Arrays}), que permiten
+configurar un circuito digital después de fabricar el dispositivo
+y modificar su diseño durante el desarrollo~\cite{keim-fpga}.
+
+Un antecedente de las FPGA fueron los dispositivos PAL
+(\textit{Programmable Array Logic}), introducidos por Monolithic
+Memories en 1978. Estas estructuras se basaban en matrices de
+lógica AND y OR con una capacidad de configuración limitada.
+En la década de 1980 aparecieron las primeras FPGA, que ampliaron
+la capacidad de la lógica programable mediante bloques lógicos
+e interconexiones configurables~\cite{chm-pal}.
+
+\subsection{Arquitectura de las FPGA}
+
+La funcionalidad a implementar se describe mediante un HDL, un
+lenguaje de descripción de hardware. Las herramientas de
+desarrollo para FPGA permiten, mediante las etapas de síntesis e
+implementación, asignar el diseño a los recursos presentes en la
+FPGA. Una vez realizada la colocación se hace el enrutado, que
+establece las conexiones entre los diferentes recursos.
+
+Una FPGA se compone principalmente de tres elementos: puertos de
+entrada y salida (E/S), bloques lógicos configurables y una matriz
+de interconexión. Los bloques configurables constituyen el núcleo
+de la FPGA. Los puertos de E/S permiten la comunicación con el
+exterior y la matriz de interconexión establece las conexiones
+entre los distintos bloques de la lógica configurable.
+
+En función de la FPGA se dispone de más o menos recursos. En la
+lógica programable del Zynq-7000 se encuentran los siguientes
+recursos~\cite{amd-fpga-ug474,amd-zynq-ds190}.
+
+\begin{itemize}
+    \item \textbf{LUT (\textit{Look-Up Table}).} Este recurso
+    implementa gran parte de la lógica combinacional de la FPGA.
+    En el dispositivo utilizado, las LUT pueden implementar
+    funciones lógicas de hasta seis entradas.
+    \item \textbf{LUTRAM.} Algunas LUT se pueden configurar como
+    memoria distribuida. Se emplean para memorias pequeñas, en
+    las que las entradas de la LUT actúan como direcciones y la
+    salida proporciona el dato almacenado.
+    \item \textbf{FF (\textit{Flip-Flop}).} Estos elementos de
+    memoria se emplean para construir registros y otros circuitos
+    secuenciales síncronos.
+    \item \textbf{BRAM (\textit{Block RAM}).} Son memorias
+    internas formadas por bloques dedicados. En función del
+    tamaño de memoria necesario, se pueden combinar varias BRAM.
+    \item \textbf{DSP.} Son bloques diseñados para realizar
+    operaciones aritméticas como sumas, multiplicaciones y
+    multiplicaciones con acumulación.
+\end{itemize}
+
+En una LUT, la combinación de las entradas selecciona una
+dirección de memoria y el valor almacenado en ella determina la
+salida. De este modo, la LUT puede comportarse como una tabla
+de verdad. En la figura~\ref{fig:arquitectura-fpga} se muestra
+la distribución de los bloques lógicos, las interconexiones y
+los puertos de entrada y salida de una FPGA.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.56\linewidth]{arquitectura-fpga.jpg}
+    \caption[Arquitectura básica de una FPGA]{Arquitectura básica de
+    una FPGA~\cite{mouser-logica-programable}.}
+    \label{fig:arquitectura-fpga}
+\end{figure}
+
+La combinación de FF, LUT, multiplexores y lógica de acarreo
+da lugar a unidades denominadas \textit{slices}, cuya
+arquitectura se muestra de forma simplificada en la
+figura~\ref{fig:arquitectura-slice}. Mediante los multiplexores
+se puede elegir el camino de los datos para obtener la salida
+combinacional de una LUT o registrar esa salida en un FF. En la
+serie 7 de AMD, dos \textit{slices} forman un bloque lógico
+configurable o CLB~\cite{amd-fpga-ug474}.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.51\linewidth]{arquitectura-slice.png}
+    \caption[Ejemplo de la arquitectura de un slice]{Ejemplo
+    simplificado de la arquitectura de un \textit{slice}~\cite{pasca-fpga-slice}.}
+    \label{fig:arquitectura-slice}
+\end{figure}
+
+Para comunicar los distintos recursos de la FPGA se dispone de
+una red de interconexiones. Los bloques se enlazan mediante
+canales de enrutado, que incorporan elementos de conmutación.
+Los bits de configuración determinan qué rutas están activas
+entre los distintos bloques lógicos.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.81\linewidth]{arquitectura-recursos-fpga.png}
+    \caption[Distribución de recursos en una FPGA]{Distribución
+    de los recursos de una FPGA~\cite{sooriyakumar-fpga}.}
+    \label{fig:recursos-fpga}
+\end{figure}
+
+En la figura~\ref{fig:recursos-fpga} se muestran, junto con los
+bloques de lógica configurable, los bloques DSP, las memorias
+BRAM y otros recursos dedicados. Los DSP están diseñados para
+efectuar operaciones aritméticas y las BRAM se emplean para
+almacenar datos temporalmente. Con unos pocos bloques BRAM se
+pueden implementar memorias que ocuparían un número elevado
+de FF, lo que permite reservar los registros para la lógica
+secuencial.
+
+Una de las ventajas de las FPGA es que permiten implementar y
+modificar el diseño sin fabricar un circuito nuevo. Esto facilita
+la realización de prototipos y series pequeñas, en las que el coste
+inicial del diseño y fabricación de un ASIC podría ser difícil de
+amortizar. Además, es posible trabajar con tamaños de palabra
+ajustados a cada operación, lo que ayuda a aprovechar los recursos
+del dispositivo.
+
+Para evaluar el rendimiento de un sistema, dos de las métricas
+que se tienen en cuenta son las siguientes.
+
+\begin{itemize}
+    \item \textbf{Latencia.} Tiempo que transcurre desde que un
+    dato entra en un proceso hasta que se obtiene su resultado.
+    \item \textbf{Tasa de procesamiento (\textit{throughput}).}
+    Cantidad de datos que el sistema puede procesar por unidad
+    de tiempo.
+\end{itemize}
+
+Una técnica habitual para mejorar el rendimiento es la
+segmentación (\textit{pipelining}), que consiste en dividir un
+proceso en diversas etapas secuenciales. Al permitir que varios
+datos sean procesados de forma simultánea, cada uno en una etapa
+distinta, se puede aumentar la tasa de procesamiento. La
+descomposición en operaciones más simples también facilita que
+cada etapa cumpla el periodo de reloj establecido~\cite{cern-fpga-openlab}.
+
+\subsection{Protocolo AXI y transferencias DMA}
+
+Antes de hablar sobre AXI, es necesario introducir AMBA
+(\textit{Advanced Microcontroller Bus Architecture}). AMBA es una
+familia de estándares que define la comunicación de distintos
+módulos en un SoC. Entre estos estándares se encuentran APB, AHB y
+AXI. Este último es el empleado para la comunicación con el
+acelerador~\cite{arm-amba4}.
+
+AXI (\textit{Advanced eXtensible Interface}) es un protocolo de
+comunicación para sistemas en chip. Para llevar a cabo esta
+comunicación, un iniciador emite la transacción y un destino
+responde a la misma. Los diagramas de las transacciones utilizan
+las denominaciones \textit{master} y \textit{slave},
+respectivamente. En las interfaces con direcciones, las
+operaciones de lectura y escritura utilizan cinco canales
+independientes~\cite{arm-axi-ihi0022}.
+
+\begin{itemize}
+    \item \textbf{Dirección de lectura (AR).} Indica la dirección
+    desde la que se leen los datos.
+    \item \textbf{Datos de lectura (R).} Envía los datos leídos y
+    el estado de la lectura.
+    \item \textbf{Dirección de escritura (AW).} Indica la dirección
+    en la que se escriben los datos.
+    \item \textbf{Datos de escritura (W).} Envía los datos que se
+    van a escribir.
+    \item \textbf{Respuesta de escritura (B).} Indica el estado
+    de la operación de escritura.
+\end{itemize}
+
+Cada canal tiene asociadas las señales \texttt{VALID} y
+\texttt{READY}. La primera indica que la información es válida
+y la segunda que el receptor está disponible para recibirla.
+Estas señales definen el mecanismo de sincronización o
+\textit{handshake}. La transferencia se produce en un flanco del
+reloj cuando ambas señales están activas.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.84\linewidth]{axi-lectura.png}
+    \caption[Transacción de lectura AXI]{Transacción de lectura
+    en el protocolo AXI~\cite{arm-axi-ihi0022}.}
+    \label{fig:axi-lectura}
+\end{figure}
+
+En la figura~\ref{fig:axi-lectura} se representa el procedimiento
+de lectura. Para ello, el iniciador envía la dirección desde la
+que quiere leer y el destino le envía los datos solicitados por
+el canal de lectura.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.76\linewidth]{axi-escritura.png}
+    \caption[Transacción de escritura AXI]{Transacción de escritura
+    en el protocolo AXI~\cite{arm-axi-ihi0022}.}
+    \label{fig:axi-escritura}
+\end{figure}
+
+En la figura~\ref{fig:axi-escritura} se representa el procedimiento
+de escritura. El iniciador envía la dirección y los datos a
+escribir por canales independientes. Una vez completada la
+operación, el destino envía una respuesta que indica su estado.
+
+Para la comunicación entre los distintos módulos del proyecto se
+emplean las siguientes interfaces~\cite{arm-axi-ihi0022,arm-amba4,amd-axi-dma}.
+
+\begin{itemize}
+    \item \textbf{AXI4-Lite.} Las transacciones transfieren un
+    único dato y se emplean para acceder a los registros de
+    configuración y estado del acelerador.
+    \item \textbf{AXI4 con direcciones.} Cada canal tiene su
+    propio \textit{handshake}. Las transacciones pueden realizarse
+    en ráfagas, en las que una solicitud indica la dirección
+    inicial y las características de los datos que se van a
+    transferir. En este proyecto se emplea en el lado de memoria
+    del núcleo DMA.
+    \item \textbf{AXI4-Stream.} Se basa en el intercambio de un
+    flujo de datos sin direcciones de memoria. El
+    \textit{handshake} se realiza mediante las señales
+    \texttt{TVALID} y \texttt{TREADY}. En este proyecto se utiliza
+    para intercambiar datos entre el núcleo DMA y el acelerador.
+\end{itemize}
+
+El DMA (\textit{Direct Memory Access}) permite transferir bloques
+de datos entre la memoria y el acelerador. El procesador indica
+la dirección de memoria y la longitud de la transferencia, y el
+controlador DMA se encarga de mover los datos. El núcleo AXI DMA
+comunica la interfaz con direcciones de memoria y las interfaces
+de flujo~\cite{amd-axi-dma}. La conexión de estas interfaces en el
+proyecto se detalla en el capítulo~\ref{ch:design}.
+
+\subsection{Aceleradores hardware}
+
+El aumento de la complejidad de los algoritmos de procesamiento
+de datos puede dificultar la obtención de resultados con baja
+latencia mediante la ejecución en un procesador de propósito
+general. Para reducir el tiempo de ejecución se recurre a la
+aceleración hardware, que consiste en trasladar al hardware
+parte de las operaciones que se ejecutaban en software.
+
+Los ASIC proporcionan una arquitectura dedicada a una tarea
+concreta, definida durante la fabricación. Las FPGA permiten
+implementar circuitos que ejecutan operaciones en paralelo y
+reconfigurarlos cuando cambia el diseño. En un SoC que integra
+un procesador y lógica programable, el procesador sigue realizando
+las tareas de control y gestión del sistema y el hardware
+dedicado implementa las operaciones que se le asignan. Este
+reparto es el empleado en el proyecto.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.92\linewidth]{flujo-aceleracion-fpga.png}
+    \caption[Proceso de aceleración en una FPGA]{Ejemplo de
+    aceleración con una FPGA conectada por PCIe~\cite{xilinx-fundamentos-aceleracion}.}
+    \label{fig:flujo-aceleracion-fpga}
+\end{figure}
+
+En la figura~\ref{fig:flujo-aceleracion-fpga} se representa el
+flujo temporal de un acelerador conectado a un procesador
+mediante PCIe. La CPU inicia la operación y envía los datos a la
+FPGA. Una vez realizado el cálculo, el resultado se devuelve al
+procesador. En el SoC del proyecto se sigue el mismo reparto de
+trabajo y las transferencias entre el sistema de procesamiento
+y la lógica programable se realizan mediante AXI.
+
+Al evaluar el rendimiento de la operación se considera el tiempo
+empleado en preparar y transferir los datos, realizar el cálculo
+y recuperar el resultado o leer el estado. También se tiene en
+cuenta la ocupación de los recursos del dispositivo. Estos
+aspectos se analizan en el capítulo~\ref{ch:results}.
+
+Los autores de HAWK presentan una implementación software para
+ARM Cortex-M4 en la que el procesador ejecuta todas las
+operaciones del esquema~\cite{hawk-spec-2025}. En este trabajo,
+el procesador del SoC decodifica la clave pública y la firma
+y prepara los datos. A continuación, la lógica programable
+reconstruye el polinomio $s_0$ y realiza las operaciones
+necesarias para calcular la norma que se comprueba durante
+la verificación. Los tiempos publicados para el Cortex-M4
+se utilizan como referencia en el capítulo~\ref{ch:results}
+para contextualizar los resultados obtenidos en la PYNQ-Z2.

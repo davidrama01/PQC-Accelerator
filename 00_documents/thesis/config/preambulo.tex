@@ -1,0 +1,74 @@
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish,es-tabla]{babel}
+\usepackage{lmodern}
+\usepackage[left=3cm,right=3cm,top=2.5cm,bottom=2.5cm,headheight=28pt,headsep=20.25pt,footskip=33pt]{geometry}
+\usepackage{setspace}
+\onehalfspacing
+\usepackage{microtype}
+\usepackage{graphicx}
+\graphicspath{{imagenes/}}
+\usepackage{pdfpages}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs,longtable,tabularx}
+\usepackage{float}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{fancyhdr}
+\usepackage{emptypage}
+\usepackage[hidelinks,unicode]{hyperref}
+\hypersetup{pdftitle={\thesistitle},pdfauthor={\thesisauthor}}
+\usepackage[capitalise,noabbrev]{cleveref}
+\crefname{chapter}{capítulo}{capítulos}
+\crefname{section}{sección}{secciones}
+\crefname{figure}{figura}{figuras}
+\crefname{table}{tabla}{tablas}
+\crefname{equation}{ecuación}{ecuaciones}
+\crefname{lstlisting}{listado}{listados}
+\renewcommand{\lstlistingname}{Listado}
+\renewcommand{\lstlistlistingname}{Índice de listados}
+\setcounter{secnumdepth}{3}
+\setcounter{tocdepth}{2}
+\newcommand{\thesisrunningfont}{\normalfont\small}
+\fancypagestyle{thesisbody}{%
+    \fancyhf{}%
+    \fancyhead[L]{\ifodd\value{page}\else\thesisrunningfont\nouppercase{\leftmark}\fi}%
+    \fancyhead[R]{\ifodd\value{page}\thesisrunningfont\thesisshorttitle\fi}%
+    \fancyfoot[L]{\thesisrunningfont\ifodd\value{page}\thesisauthor\else\thepage\fi}%
+    \fancyfoot[R]{\thesisrunningfont\ifodd\value{page}\thepage\else\thesisschool{} (UPM)\fi}%
+    \renewcommand{\headrulewidth}{0pt}%
+    \renewcommand{\footrulewidth}{0pt}%
+}
+\renewcommand{\chaptermark}[1]{\markboth{\thechapter.\ #1}{}}
+\makeatletter
+\newcommand{\thesisfrontmatter}{\pagestyle{empty}\let\ps@plain\ps@empty}
+\newcommand{\thesisbodymatter}{\pagestyle{thesisbody}\let\ps@plain\ps@thesisbody}
+\makeatother
+\lstset{basicstyle=\ttfamily\small,breaklines=true,numbers=left,numberstyle=\tiny,numbersep=8pt,columns=fullflexible,keepspaces=true,showstringspaces=false,captionpos=b,tabsize=2}
+\definecolor{codeblue}{HTML}{245A9C}
+\definecolor{codegreen}{HTML}{39734D}
+\definecolor{codepurple}{HTML}{79529C}
+\definecolor{codebackground}{HTML}{F5F7FA}
+\definecolor{codeborder}{HTML}{D8DFE8}
+\lstdefinestyle{hawkcode}{
+    basicstyle=\ttfamily\footnotesize,
+    keywordstyle=\color{codeblue}\bfseries,
+    commentstyle=\color{codegreen},
+    stringstyle=\color{codepurple},
+    backgroundcolor=\color{codebackground},
+    rulecolor=\color{codeborder},
+    numberstyle=\tiny\color{gray},
+    frame=single,
+    framerule=0.4pt,
+    framesep=6pt,
+    xleftmargin=1.8em,
+    xrightmargin=0.6em,
+    numbersep=10pt,
+    morekeywords={uint8_t,uint32_t,int32_t,int64_t},
+    aboveskip=1em,
+    belowskip=1em
+}
+% Las notas son guías de redacción: eliminarlas al completar cada apartado.
+\newcommand{\pendiente}[1]{\par\noindent\textit{Pendiente: #1}\par}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.5em}
