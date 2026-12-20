@@ -2,13 +2,268 @@
 \label{ch:background}
 
 \section{Criptografía poscuántica y firmas digitales}
-\pendiente{Introducir las bases necesarias y citar las fuentes utilizadas.}
+Mediante una firma digital se puede comprobar la integridad de un
+mensaje y autenticar a su firmante. Para ello, el receptor verifica
+la firma utilizando la clave pública asociada al firmante. De esta
+manera, se puede comprobar si el mensaje ha sido modificado después
+de la firma~\cite{nist-fips-186-5}. Este proceso se emplea, por ejemplo,
+en las actualizaciones de firmware. Antes de instalar la actualización,
+el dispositivo verifica su firma para comprobar su origen y su
+integridad~\cite{nist-sp-800-193}.
+
+Para llevar a cabo este proceso, un esquema de firma digital se
+divide en tres operaciones~\cite{nist-fips-186-5}.
+
+\begin{itemize}
+    \item \textbf{Generación de claves.} Se genera un par de claves
+    formado por una clave privada, que conserva el firmante, y una
+    clave pública, que se facilita a quien deba verificar la firma.
+
+    \item \textbf{Firma.} A partir del mensaje y de la clave privada,
+    se genera la firma digital. Esta se envía o almacena junto con
+    el mensaje.
+
+    \item \textbf{Verificación.} Se emplean el mensaje, la firma y
+    la clave pública para determinar si la firma es válida.
+\end{itemize}
+
+Los avances en computación cuántica han motivado el estudio de
+nuevos esquemas de firma digital. Un ordenador cuántico con
+capacidad suficiente podría comprometer algunos de los esquemas
+de clave pública utilizados en la actualidad. En este contexto
+surge la criptografía poscuántica, cuyo objetivo es desarrollar
+algoritmos que puedan ejecutarse en ordenadores convencionales y
+que estén diseñados para resistir ataques tanto clásicos como
+cuánticos~\cite{nist-pqc-introduccion}.
+
+Dentro del proceso de normalización de la criptografía
+poscuántica, el NIST publicó los estándares de firma digital
+ML-DSA y SLH-DSA~\cite{nist-fips-204,nist-fips-205}.
+En este trabajo se estudia la implementación de HAWK a partir
+de la versión 1.1 de su especificación~\cite{hawk-spec-2025}.
+En el siguiente apartado se describen las variantes del esquema
+y las operaciones de generación de claves, firma y verificación.
 
 \section{Esquema de firma HAWK}
-\pendiente{Documentar la versión de la especificación y el procedimiento de verificación implementado.}
+HAWK es un esquema de firma digital propuesto en el contexto de la
+criptografía poscuántica. Para implementar las operaciones de generación
+de claves, firma y verificación se ha partido de la versión 1.1 de la
+especificación~\cite{hawk-spec-2025}.
+Este esquema se presentó al proceso de normalización de firmas digitales
+adicionales del NIST. En julio de 2026, sus autores retiraron la
+propuesta~\cite{hawk-retirada}.
+En este proyecto se ha implementado el esquema en la PYNQ-Z2. Una vez
+comprobado su funcionamiento en placa, se han medido los tiempos de
+ejecución de las tres operaciones.
+
+La especificación de HAWK define tres conjuntos de parámetros,
+denominados HAWK-256, HAWK-512 y HAWK-1024. El número que acompaña
+al nombre de cada variante corresponde al grado \(n\) del polinomio
+que define el anillo de trabajo. Los polinomios con los que se
+realizan las operaciones tienen grado inferior a \(n\), por lo que
+se pueden representar mediante un vector de \(n\) coeficientes.
+Así, al cambiar de configuración también cambia la longitud de los
+vectores que se procesan~\cite{hawk-spec-2025}.
+
+Cada conjunto de parámetros fija, además, el tamaño de las claves
+y de la firma una vez codificadas. En la tabla~\ref{tab:parametros-hawk}
+se recogen estos tamaños para las tres configuraciones.
+
+\begin{table}[htbp]
+    \centering
+    \caption{Tamaño de las claves y de la firma para cada conjunto
+    de parámetros de HAWK~\cite{hawk-spec-2025}.}
+    \label{tab:parametros-hawk}
+    \begin{tabular}{lrrrr}
+        \toprule
+        Variante & \(n\) & Clave privada (B) & Clave pública (B) & Firma (B) \\
+        \midrule
+        HAWK-256  & 256   &  96 &  450 &  249 \\
+        HAWK-512  & 512   & 184 & 1024 &  555 \\
+        HAWK-1024 & 1024  & 360 & 2440 & 1221 \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+Para implementar las tres configuraciones se han dimensionado las
+memorias del acelerador para el caso de mayor tamaño. Durante la
+ejecución, el procesador indica el valor de \(n\) que corresponde a
+la variante seleccionada. De esta manera, se puede utilizar el
+mismo diseño para comprobar el funcionamiento del acelerador y
+medir cómo varía el tiempo de ejecución con el número de coeficientes.
+
+\subsection{Generación de claves}
+
+En primer lugar, se genera el par de claves correspondiente a la
+configuración seleccionada. A partir de una semilla aleatoria se
+generan los polinomios necesarios para construir la clave privada y
+se calculan los valores que forman la clave pública. Una vez obtenidas,
+ambas claves se codifican según el formato definido en la
+especificación~\cite{hawk-spec-2025}.
+
+En este proyecto, la generación de claves se realiza íntegramente en
+el procesador. La clave privada se utiliza posteriormente para firmar
+el mensaje y la clave pública se emplea durante la verificación.
+
+\subsection{Generación de firmas}
+
+Para realizar la firma se emplean el mensaje y la clave privada
+obtenida en la operación anterior. Durante el proceso se genera un
+valor aleatorio, denominado \textit{salt}, que se utiliza junto con
+el mensaje para obtener los datos de entrada de la operación. A
+partir de estos datos se calcula el polinomio \(s_1\). Una vez
+obtenido, se codifica junto con el \textit{salt} para generar la
+firma que se entrega al verificador~\cite{hawk-spec-2025}.
+
+En este proyecto, el procesador prepara los datos y realiza la
+codificación de la firma. Las operaciones polinómicas que se han
+acelerado se ejecutan en la lógica programable. El reparto de estas
+operaciones se describe en el capítulo~\ref{ch:design}.
+
+\subsection{Verificación de firmas}
+
+Para verificar una firma se emplean el mensaje, la firma recibida
+y la clave pública. En primer lugar, se decodifican la clave pública
+y la firma. De la firma se obtienen el \textit{salt} y el polinomio
+\(s_1\). A partir del mensaje, la clave pública y el \textit{salt}
+se calculan los valores necesarios para la comprobación. Durante
+este proceso se reconstruye el polinomio \(s_0\), que no se incluye
+en la firma codificada. Por último, se comprueba que se cumplen
+las condiciones de aceptación establecidas en la
+especificación~\cite{hawk-spec-2025}.
+
+En este proyecto, el procesador realiza la decodificación y prepara
+los datos que se envían a la lógica programable. El acelerador se
+encarga de reconstruir \(s_0\) y de realizar las comprobaciones
+polinómicas, entre ellas la comprobación de la norma. A partir de
+estas comprobaciones, el procesador determina si la firma se acepta
+o se rechaza. La implementación de este proceso se describe en el
+capítulo~\ref{ch:design}.
 
 \section{Aritmética y transformadas}
-\pendiente{Explicar la representación numérica, las operaciones polinómicas y las transformadas empleadas.}
+\subsection{Convención matemática}
+En HAWK, un vector de $n$ componentes se puede representar mediante
+un polinomio de grado menor que $n$. Cada componente del vector
+se corresponde con un coeficiente del polinomio. De esta forma,
+un vector de $2n$ componentes se puede representar mediante dos
+polinomios~\cite{hawk-spec-2025}.
+
+Esta representación también se aplica a las matrices que se
+utilizan en el esquema. Las columnas de cada bloque se obtienen
+desplazando los coeficientes de un mismo polinomio y cambiando
+el signo del coeficiente que vuelve a la primera posición. Por
+tanto, cada bloque se puede describir mediante un solo polinomio.
+Así, multiplicar uno de estos bloques por un vector equivale a
+multiplicar dos polinomios módulo $X^n+1$~\cite{hawk-spec-2025}.
+
+Esta operación aparece durante la verificación de la firma.
+En esta etapa, se calcula un vector a partir del mensaje y de
+la firma y se comprueba que su norma, calculada a partir de
+los polinomios de la clave pública, no supera un límite.
+Para calcular esta norma se realizan productos de
+polinomios~\cite{hawk-spec-2025}.
+Al reducir cada producto módulo $X^n+1$, un término de grado
+$n+k$ pasa a ser un término de grado $k$ con el signo cambiado.
+Esta operación se conoce como multiplicación
+negacíclica~\cite{satriawan2024ntt}.
+
+Por ejemplo, si $n=4$, el producto ordinario es
+\[
+    (1+2X)(1+X^3)=1+2X+X^3+2X^4.
+\]
+Como $X^4$ equivale a $-1$, el término $2X^4$ se convierte en
+$-2$. Al sumarlo con el término constante, el resultado es
+$-1+2X+X^3$.
+
+En general, si $p_k$ es el coeficiente de $X^k$ antes de reducir
+el producto, el coeficiente $c_k$ después de la reducción se
+obtiene mediante
+\[
+    c_k = p_k - p_{n+k}, \qquad k=0,\ldots,n-1.
+\]
+Si en el producto no aparece un término, su coeficiente se toma
+como cero. En el ejemplo anterior, el término constante se
+obtiene como $c_0=p_0-p_4=1-2=-1$.
+
+\subsection{Transformada rápida de Fourier}
+
+En el ejemplo anterior, para multiplicar los polinomios se
+multiplica cada término de uno por cada término del otro y
+después se agrupan los términos del mismo grado. Otra forma
+de obtener el resultado consiste en evaluar ambos polinomios
+en los mismos puntos. Si se conoce el valor de cada polinomio
+en un punto, el valor del producto en ese punto se obtiene
+con una sola multiplicación. Una vez calculados los valores
+del producto, se pueden recuperar sus coeficientes mediante
+la transformada inversa~\cite{mit-fft-2015}.
+
+La ventaja de la transformada rápida de Fourier (\textit{Fast
+Fourier Transform}, FFT) es que permite calcular esas
+evaluaciones de forma conjunta. Al elegir adecuadamente los
+puntos, el producto mediante la FFT y su transformada inversa
+requiere del orden de $n\log n$ operaciones, frente a las
+$n^2$ del cálculo directo para dos polinomios con $n$
+coeficientes~\cite{mit-fft-2015}.
+
+En HAWK se utilizan las raíces complejas de $X^n+1$ como
+puntos de evaluación. Durante la verificación, se emplea
+esta representación para reconstruir el polinomio $s_0$.
+En ese cálculo se combina un producto con una división de
+polinomios. En cada raíz $\zeta$, esta parte del cálculo se
+reduce a multiplicar y dividir los valores correspondientes
+\[
+    \frac{q_{01}(\zeta)\,w_1(\zeta)}{q_{00}(\zeta)},
+\]
+donde $q_{00}$ y $q_{01}$ proceden de la clave pública y
+$w_1$ se obtiene a partir de los datos del mensaje y la
+firma. Después se aplica la transformada inversa para volver
+a trabajar con coeficientes y completar la reconstrucción
+de $s_0$~\cite{hawk-spec-2025}.
+
+\subsection{Transformada teórica de números}
+
+La transformada teórica de números (\textit{Number Theoretic
+Transform}, NTT) utiliza la misma idea que se ha descrito para
+la FFT. Cada polinomio se representa mediante sus valores en
+varios puntos. En este caso, los puntos son raíces de $X^n+1$
+módulo un número primo $p$. Para que $X^n+1$ tenga $n$ raíces
+distintas módulo $p$, se elige un primo $p$ tal que $p-1$ sea
+múltiplo de $2n$~\cite[apdo.~4.1.1]{hawk-spec-2025}.
+Las evaluaciones y las operaciones
+entre ellas se realizan con enteros módulo $p$, por lo que
+no se necesitan aproximaciones ni redondeos~\cite{satriawan2024ntt}.
+
+Si $c(X)$ es el producto de $a(X)$ y $b(X)$ reducido módulo
+$X^n+1$ y módulo $p$, en cada raíz $r$ se cumple que
+\[
+    c(r) \equiv a(r)b(r) \pmod{p}.
+\]
+Por tanto, una vez calculados los valores de los dos
+polinomios, basta con una multiplicación modular por cada
+raíz para obtener los valores del producto. Si se necesitan
+sus coeficientes, se puede aplicar la transformada
+inversa~\cite[apdo.~3.3]{satriawan2024ntt}.
+
+Se pueden utilizar los mismos polinomios del ejemplo anterior,
+$a(X)=1+2X$ y $b(X)=1+X^3$. Si se toma $p=17$, el número $2$
+es una raíz de $X^4+1$ módulo $17$, ya que $2^4+1=17$.
+En ese punto, los polinomios toman los valores $a(2)=5$ y
+$b(2)=9$. Al multiplicarlos se obtiene
+\[
+    c(2) \equiv 5\cdot 9 \equiv 11 \pmod{17}.
+\]
+Se obtiene el mismo valor al evaluar en $2$ el polinomio
+reducido del ejemplo anterior, $c(X)=-1+2X+X^3$.
+
+En HAWK, una vez reconstruido $s_0$, se calcula la norma
+que se compara con el límite de aceptación de la firma.
+Para calcularla se realizan productos y divisiones entre
+los polinomios de la clave pública y los obtenidos durante
+la verificación. La NTT permite hacer estas operaciones
+punto a punto con aritmética modular. El cálculo se realiza
+para dos primos, y el verificador comprueba que ambos
+resultados coinciden antes de comparar la norma con el
+límite~\cite[algoritmos~19 y~20]{hawk-spec-2025}.
 
 \section{FPGA y aceleración hardware}
 \label{sec:fpga-aceleracion}
@@ -337,5 +592,13 @@ y recuperar el resultado o leer el estado. También se tiene en
 cuenta la ocupación de los recursos del dispositivo. Estos
 aspectos se analizan en el capítulo~\ref{ch:results}.
 
-\section{Trabajos relacionados}
-\pendiente{Comparar implementaciones publicadas bajo condiciones explícitas y con referencias.}
+Los autores de HAWK presentan una implementación software para
+ARM Cortex-M4 en la que el procesador ejecuta todas las
+operaciones del esquema~\cite{hawk-spec-2025}. En este trabajo,
+el procesador del SoC decodifica la clave pública y la firma
+y prepara los datos. A continuación, la lógica programable
+reconstruye el polinomio $s_0$ y realiza las operaciones
+necesarias para calcular la norma que se comprueba durante
+la verificación. Los tiempos publicados para el Cortex-M4
+se utilizan como referencia en el capítulo~\ref{ch:results}
+para contextualizar los resultados obtenidos en la PYNQ-Z2.

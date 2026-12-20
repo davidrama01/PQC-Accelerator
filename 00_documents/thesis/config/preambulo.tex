@@ -29,14 +29,13 @@
 \renewcommand{\lstlistlistingname}{Índice de listados}
 \setcounter{secnumdepth}{3}
 \setcounter{tocdepth}{2}
-\newcommand{\thesisrunningfont}{\normalfont\fontfamily{ptm}\fontsize{12}{14}\selectfont}
-\newcommand{\thesisschoolfooter}{\normalfont\fontfamily{ptm}\fontsize{8}{10}\selectfont\thesisschool{} (UPM)}
+\newcommand{\thesisrunningfont}{\normalfont\small}
 \fancypagestyle{thesisbody}{%
     \fancyhf{}%
     \fancyhead[L]{\ifodd\value{page}\else\thesisrunningfont\nouppercase{\leftmark}\fi}%
     \fancyhead[R]{\ifodd\value{page}\thesisrunningfont\thesisshorttitle\fi}%
     \fancyfoot[L]{\thesisrunningfont\ifodd\value{page}\thesisauthor\else\thepage\fi}%
-    \fancyfoot[R]{\ifodd\value{page}\thesisrunningfont\thepage\else\thesisschoolfooter\fi}%
+    \fancyfoot[R]{\thesisrunningfont\ifodd\value{page}\thepage\else\thesisschool{} (UPM)\fi}%
     \renewcommand{\headrulewidth}{0pt}%
     \renewcommand{\footrulewidth}{0pt}%
 }
